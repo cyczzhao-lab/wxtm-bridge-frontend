@@ -1553,10 +1553,10 @@
   dependencies:
     bech32 "^2.0.0"
 
-"@tari-project/wxtm-bridge-backend-api@^0.1.72":
-  version "0.1.72"
-  resolved "https://registry.npmjs.org/@tari-project/wxtm-bridge-backend-api/-/wxtm-bridge-backend-api-0.1.72.tgz#9d0663741f15c849a6a3492b0e0414e0be7b397b"
-  integrity sha512-uGrb3T7mzH6GaA3OrCnDGzQ3MzynZpeRLHdtghRJqNkGecMAsWEqkSwetj27YKPQPNXtj1CQy5QWZUCkhTFnYw==
+"@tari-project/wxtm-bridge-backend-api@^0.1.73":
+  version "0.1.73"
+  resolved "https://registry.npmjs.org/@tari-project/wxtm-bridge-backend-api/-/wxtm-bridge-backend-api-0.1.73.tgz#eaed0e4dae0460ff8271754df7d72cd4f7ed9112"
+  integrity sha512-0fjr5aIIfPYBPqOSHDBd9WlSNK/iEkIVhERF219B+daVBVf2ObRsshRNvVPGS0LTCvtVXCr1BPrMaghZ3pueLg==
 
 "@tybys/wasm-util@^0.10.0":
   version "0.10.1"
