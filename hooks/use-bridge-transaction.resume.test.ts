@@ -1,5 +1,6 @@
 // Drives the real history hook outside React: the wXTM listings carry only a reference (SEC-20).
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { baseSepolia } from 'viem/chains'
 
 const mocks = vi.hoisted(() => ({
   wraps: vi.fn(),
@@ -122,7 +123,7 @@ describe('wXTM history keyed by reference (SEC-20)', () => {
       transactions: [
         {
           reference: 'ref-rejected',
-          chainId: 84532,
+          chainId: baseSepolia.id,
           destinationAddress: '',
           amount: '1000',
           amountAfterFee: '0',
@@ -148,7 +149,7 @@ describe('wXTM history keyed by reference (SEC-20)', () => {
         blockTimestamp: '',
         status: UserUnwrappedTransactionDTO.status.PENDING,
         destinationAddress: 'otl_bad',
-        ootleChainId: 84532,
+        ootleChainId: baseSepolia.id,
       },
     })
 
