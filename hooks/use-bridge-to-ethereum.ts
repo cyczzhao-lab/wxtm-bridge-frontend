@@ -7,6 +7,7 @@ import {
   releaseBridgeStart,
   useBridgeStore,
   setBridgeError,
+  setDepositAddressUnverified,
   setTariColdWalletAddress,
   setUnconfirmedError,
   setWrapTokenFeePercentageBps,
@@ -15,10 +16,13 @@ import { claimStoredWrap, getUnfinishedOotleWrapError, removeStoredWrap } from '
 import { SignerRefusedError } from '@/clients/tari-l1-signer'
 import i18next from 'i18next'
 import useTariSigner from '@/store/signer'
-import { parseWxtmTokenAmount } from '@/utils/parse-wxtm-token-amount'
+import { normalizeWxtmTokenAmount, parseWxtmTokenAmount } from '@/utils/parse-wxtm-token-amount'
 import { stringifyProperties } from '@/utils/stringifyProperties'
 import { useBridgeTransaction } from './use-bridge-transaction'
 import { setLastOngoingBridgeTx, useTariAccountStore } from '@/store/account'
+import useAppStore from '@/store/app'
+import { TARI_COLD_WALLET_ADDRESSES } from '@/config/bridge-addresses'
+import { isSameTariAddress } from '@/utils/tari-address'
 
 export const useBridgeToEthereum = () => {
   const createTransaction = useMutation({
@@ -27,9 +31,6 @@ export const useBridgeToEthereum = () => {
   const confirmTokenSent = useMutation({
     mutationFn: async ({ paymentId, requestBody }: { paymentId: string; requestBody?: UpdateToTokensSentReqDTO }) =>
       WrapTokenService.updateToTokensSent(paymentId, requestBody),
-  })
-  const getWrapTokenParams = useMutation({
-    mutationFn: WrapTokenService.getWrapTokenParams,
   })
   const { getUserBackendBridgeTxs } = useBridgeTransaction()
   const signer = useTariSigner((s) => s.signer)
@@ -41,6 +42,11 @@ export const useBridgeToEthereum = () => {
   // Shares the start claim with Ootle wraps: both write Universe's single ongoing-tx slot.
   const bridgeToEthereum = async (args: WrapArgs) => {
     if (!tariAccount || !signer) return
+    // Only set once the params' address matched the pinned one.
+    if (!tariColdWalletAddress) {
+      setBridgeError(i18next.getFixedT(null, 'main')('deposit_address_unverified'))
+      return
+    }
     const startId = claimBridgeStart()
     if (!startId) {
       setBridgeError(i18next.getFixedT(null, 'main')('bridge_start_in_progress'))
@@ -53,8 +59,10 @@ export const useBridgeToEthereum = () => {
     }
   }
 
-  const startWxtmWrap = async ({ amount, ethAddress, amountAfterFee }: WrapArgs) => {
+  const startWxtmWrap = async ({ amount: enteredAmount, ethAddress, amountAfterFee }: WrapArgs) => {
     if (!tariAccount || !signer) return
+    // TU parses this string in `send_one_sided_to_stealth_address`, so send it in canonical form.
+    const amount = normalizeWxtmTokenAmount(enteredAmount)
 
     // Universe keeps one ongoing tx; don't overwrite an Ootle wrap that is still being confirmed.
     const unfinished = await getUnfinishedOotleWrapError(signer)
@@ -111,8 +119,6 @@ export const useBridgeToEthereum = () => {
       return
     }
 
-    // the amount is parsed in TU in the `send_one_sided_to_stealth_address` function
-    // so here it is necessary to pass the value entered by the user as is
     try {
       await signer.sendOneSided({
         amount: amount,
@@ -160,15 +166,16 @@ export const useBridgeToEthereum = () => {
     }
   }
 
-  const getBridgeTxParams = async () => {
-    try {
-      const { coldWalletAddress, wrapTokenFeePercentageBps } = await getWrapTokenParams.mutateAsync()
-
-      setTariColdWalletAddress(coldWalletAddress)
-      setWrapTokenFeePercentageBps(wrapTokenFeePercentageBps)
-    } catch (error) {
-      console.error('[ TAPPLET-BRIDGE ] Failed to fetch token params:', error)
-    }
+  // Throws when the params can't be fetched, for the caller to retry. Returns whether the params'
+  // address matches the address pinned for the network; only then are wraps allowed, to the pinned one.
+  const getBridgeTxParams = async (): Promise<boolean> => {
+    const { coldWalletAddress, wrapTokenFeePercentageBps } = await WrapTokenService.getWrapTokenParams()
+    const pinned = TARI_COLD_WALLET_ADDRESSES[useAppStore.getState().network.toLowerCase()]
+    const problem = !pinned ? 'unpinned' : isSameTariAddress(pinned, coldWalletAddress) ? undefined : 'mismatch'
+    setDepositAddressUnverified('Tari', problem)
+    setTariColdWalletAddress(problem ? '' : pinned)
+    setWrapTokenFeePercentageBps(wrapTokenFeePercentageBps)
+    return !problem
   }
 
   return {

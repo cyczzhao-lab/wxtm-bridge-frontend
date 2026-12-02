@@ -6,7 +6,7 @@ import { BridgeFees } from './use-bridge-fees.types'
 export const useBridgeFees = (
   tokenAmount: string,
   tokenDecimals: number,
-  feeBps: number,
+  feeBps: number | undefined,
   highBridgeThreshold: number,
 ): BridgeFees => {
   return useMemo(() => {
@@ -23,6 +23,9 @@ export const useBridgeFees = (
       const parsedThreshold = utils.parseUnits(highBridgeThreshold.toString(), tokenDecimals)
 
       const isOverHighBridgeThreshold = amount.gt(parsedThreshold)
+      if (feeBps === undefined) {
+        return { feeAmount: '', amountAfterFee: '', feePercentage: undefined, isOverHighBridgeThreshold }
+      }
 
       const feeAmountBN = amount.mul(feeBps).div(10000)
       const amountAfterFeeBN = amount.sub(feeAmountBN)

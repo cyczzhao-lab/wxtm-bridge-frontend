@@ -97,5 +97,8 @@
   "ootle_chain_check_failed": "We could not confirm that {{chain}} is accepting unwraps. Nothing was burned; please try again.",
   "ootle_deposits_unavailable": "Ootle deposits are temporarily unavailable. Nothing was sent; please try again later.",
   "bridge_start_in_progress": "Another bridge is still starting. Please wait for it to finish.",
-  "wrap_send_failed": "Tari Universe rejected the deposit request, so your XTM was not sent. Please try again."
+  "wrap_send_failed": "Tari Universe rejected the deposit request, so your XTM was not sent. Please try again.",
+  "official_bridge_deposit_address": "Official bridge deposit address",
+  "deposit_address_unverified": "Wrapping is paused: the bridge deposit address could not be verified against the address built into this version. Nothing was sent.",
+  "unwrap_domain_unverified": "The token's signing details on {{chain}} could not be verified, so nothing was signed or burned."
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isTariAddress } from './tari-address'
+import { isSameTariAddress, isTariAddress } from './tari-address'
 
 // Mainnet dual address from tari's TariAddress serde test (base_layer/common_types/src/tari_address/mod.rs).
 const BASEPOINT = 'e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76'
@@ -53,5 +53,19 @@ describe('isTariAddress', () => {
     const start = performance.now()
     expect(isTariAddress('2'.repeat(200_000))).toBe(false)
     expect(performance.now() - start).toBeLessThan(100)
+  })
+})
+
+describe('isSameTariAddress', () => {
+  it('matches only the same decoded address', () => {
+    expect(isSameTariAddress(MAINNET_DUAL, MAINNET_DUAL)).toBe(true)
+    expect(isSameTariAddress(singleAddress(0b001), singleAddress(0b001))).toBe(true)
+    expect(isSameTariAddress(singleAddress(0b001), singleAddress(0b010))).toBe(false)
+    expect(isSameTariAddress(singleAddress(0b001), MAINNET_DUAL)).toBe(false)
+  })
+
+  it('never matches an invalid address, even itself', () => {
+    expect(isSameTariAddress('', '')).toBe(false)
+    expect(isSameTariAddress('not-an-address', 'not-an-address')).toBe(false)
   })
 })

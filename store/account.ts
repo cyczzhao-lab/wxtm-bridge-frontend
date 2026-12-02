@@ -6,9 +6,10 @@ import { BridgeTxDetails } from '@/clients/tari-l1-signer'
 import { getOotleAccount, getOotleBalance, OotleAccount, OotleSignerError } from '@/clients/tari-ootle-signer'
 import { OotleWrapTokenService } from '@tari-project/wxtm-bridge-backend-api'
 import { AssetConfig, getOotleAssets } from '@/utils/bridge-route'
-import { setOotleConfig, setOotleUnavailable } from './bridge'
+import { DepositAddressProblem, setDepositAddressUnverified, setOotleConfig, setOotleUnavailable } from './bridge'
 import useAppStore from './app'
-import { isOotleAddress, isOotleParamsForNetwork } from '@/utils/ootle-address'
+import { isOotleAddress, isOotleParamsForNetwork, isSameOotleAddress } from '@/utils/ootle-address'
+import { OOTLE_COLD_ACCOUNT_ADDRESSES } from '@/config/bridge-addresses'
 import { keyedByReference } from '@/utils/ootle-wrap-reference'
 
 interface TariL1WalletStoreState {
@@ -146,9 +147,17 @@ export const refreshOotleBalance = async () => {
 }
 
 // The chain registry's Ootle assets for Universe's current network: [] when the params are for another
-// network or carry an invalid cold account, undefined when they can't be fetched.
+// network or carry an invalid cold account, undefined when they can't be fetched. coldAccountAddress is
+// the pinned address, or '' (wraps blocked, unwraps still offered) when the params' one doesn't match it;
+// the caller reports depositAddressProblem only once the Ootle bridge is offered.
 async function fetchOotleRegistry(): Promise<
-  { assets: AssetConfig[]; coldAccountAddress: string; depositsReady: boolean } | undefined
+  | {
+      assets: AssetConfig[]
+      coldAccountAddress: string
+      depositsReady: boolean
+      depositAddressProblem?: DepositAddressProblem
+    }
+  | undefined
 > {
   let params
   try {
@@ -164,9 +173,16 @@ async function fetchOotleRegistry(): Promise<
     )
     return { assets: [], coldAccountAddress: '', depositsReady: false }
   }
+  const pinned = OOTLE_COLD_ACCOUNT_ADDRESSES[network.toLowerCase()]
+  const depositAddressProblem: DepositAddressProblem = !pinned
+    ? 'unpinned'
+    : isSameOotleAddress(pinned, params.coldAccountAddress, network)
+      ? undefined
+      : 'mismatch'
   return {
     assets: getOotleAssets(params),
-    coldAccountAddress: params.coldAccountAddress,
+    coldAccountAddress: depositAddressProblem ? '' : pinned,
+    depositAddressProblem,
     // older backends omit it; create's 503 is the authority either way
     depositsReady: params.depositAddressReady !== false,
   }
@@ -201,6 +217,7 @@ export const loadOotleBridge = async () => {
   }
 
   await refreshOotleBalance()
+  setDepositAddressUnverified('Ootle', registry.depositAddressProblem)
   setOotleConfig(registry.assets, registry.coldAccountAddress, registry.depositsReady)
 }
 
@@ -216,6 +233,7 @@ export const refreshOotleRegistry = (): Promise<AssetConfig[] | undefined> => {
       if (!registry) return undefined
       // Only a loaded Ootle bridge has a selector to update.
       if (useTariAccountStore.getState().ootleAccount) {
+        setDepositAddressUnverified('Ootle', registry.depositAddressProblem)
         setOotleConfig(registry.assets, registry.coldAccountAddress, registry.depositsReady)
       }
       return registry.assets

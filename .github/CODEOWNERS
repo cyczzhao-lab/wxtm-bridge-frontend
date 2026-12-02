@@ -1,0 +1,3 @@
+# The pinned bridge deposit addresses and token domains decide where wraps send funds and what unwraps sign.
+/config/bridge-addresses.ts @tari-project/devops
+/.github/CODEOWNERS @tari-project/devops

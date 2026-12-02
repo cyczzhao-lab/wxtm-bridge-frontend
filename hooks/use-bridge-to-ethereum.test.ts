@@ -6,6 +6,9 @@ const mocks = vi.hoisted(() => ({
   createWrapTokenTransaction: vi.fn(),
   updateToTokensSent: vi.fn(),
   getUserBackendBridgeTxs: vi.fn(),
+  getWrapTokenParams: vi.fn(),
+  sendErrorMessage: vi.fn(),
+  pins: {} as Record<string, string>,
 }))
 
 vi.mock('zustand', async () => {
@@ -28,11 +31,15 @@ vi.mock('@tanstack/react-query', () => ({
 vi.mock('./use-bridge-transaction', () => ({
   useBridgeTransaction: () => ({ getUserBackendBridgeTxs: mocks.getUserBackendBridgeTxs }),
 }))
+// test-local pinned cold wallets, filled in beforeEach
+vi.mock('@/config/bridge-addresses', () => ({ TARI_COLD_WALLET_ADDRESSES: mocks.pins }))
+vi.mock('@/utils/universe', () => ({ sendErrorMessage: mocks.sendErrorMessage }))
 vi.mock('@tari-project/wxtm-bridge-backend-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tari-project/wxtm-bridge-backend-api')>()),
   WrapTokenService: {
     createWrapTokenTransaction: mocks.createWrapTokenTransaction,
     updateToTokensSent: mocks.updateToTokensSent,
+    getWrapTokenParams: mocks.getWrapTokenParams,
   },
 }))
 
@@ -40,6 +47,7 @@ const { UserTransactionDTO } = await import('@tari-project/wxtm-bridge-backend-a
 const { useBridgeStore } = await import('@/store/bridge')
 const { useTariAccountStore } = await import('@/store/account')
 const { setSigner } = await import('@/store/signer')
+const useAppStore = (await import('@/store/app')).default
 const { useBridgeToEthereum } = await import('./use-bridge-to-ethereum')
 
 const { SignerRefusedError, SignerTimeoutError } = await import('@/clients/tari-l1-signer')
@@ -103,5 +111,79 @@ describe('useBridgeToEthereum when the send is not confirmed', () => {
     expect(signer.removeOngoingBridgeTx).not.toHaveBeenCalled()
     expect(stored).toMatchObject({ paymentId: PAYMENT_ID })
     expect(mocks.updateToTokensSent).not.toHaveBeenCalled()
+  })
+})
+
+// Two valid mainnet single addresses (Ristretto base point key) that differ only in their features byte.
+const PINNED = '122ARDuM8KMpBJbqWScWawZH6tADYYUZi4ieMss2phuTSqR2'
+const OTHER = '132ARDuM8KMpBJbqWScWawZH6tADYYUZi4ieMss2phuTSqRY'
+
+describe('useBridgeToEthereum pinned deposit address (SEC-27)', () => {
+  const signer = {
+    getBaseNodeStatus: vi.fn(async () => ({})),
+    getOngoingBridgeTx: vi.fn(async () => undefined),
+    setOngoingBridgeTx: vi.fn(async () => true),
+    removeOngoingBridgeTx: vi.fn(async () => true),
+    sendOneSided: vi.fn(async () => true),
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(console, 'debug').mockImplementation(() => {})
+    mocks.pins.mainnet = PINNED
+    mocks.createWrapTokenTransaction.mockResolvedValue({ paymentId: PAYMENT_ID })
+    mocks.updateToTokensSent.mockResolvedValue({ success: true })
+    setSigner(signer as unknown as TariL1Signer)
+    useAppStore.setState({ network: 'mainnet' })
+    useTariAccountStore.setState({ tariAccount: { account_id: 0, address: 'tari-address' } })
+    useBridgeStore.setState({
+      bridgeError: '',
+      tariColdWalletAddress: '',
+      wrapTokenFeePercentageBps: 50,
+      depositAddressUnverified: { Tari: false, Ootle: false },
+    })
+  })
+
+  it('takes the pinned address and the fee when the params match it', async () => {
+    useAppStore.setState({ network: 'MainNet' })
+    mocks.getWrapTokenParams.mockResolvedValue({ coldWalletAddress: PINNED, wrapTokenFeePercentageBps: 30 })
+    expect(await useBridgeToEthereum().getBridgeTxParams()).toBe(true)
+    expect(useBridgeStore.getState()).toMatchObject({ tariColdWalletAddress: PINNED, wrapTokenFeePercentageBps: 30 })
+    expect(mocks.sendErrorMessage).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['the params name another address', () => {}],
+    ['the network has no pinned address', () => (mocks.pins.mainnet = '')],
+  ])('blocks wraps and reports when %s', async (_, arrange) => {
+    arrange()
+    mocks.getWrapTokenParams.mockResolvedValue({ coldWalletAddress: OTHER, wrapTokenFeePercentageBps: 30 })
+    expect(await useBridgeToEthereum().getBridgeTxParams()).toBe(false)
+    expect(useBridgeStore.getState().tariColdWalletAddress).toBe('')
+    expect(useBridgeStore.getState().depositAddressUnverified.Tari).toBe(true)
+    expect(mocks.sendErrorMessage).toHaveBeenCalledTimes(1)
+
+    await useBridgeToEthereum().bridgeToEthereum({ amount: '10', ethAddress: '0x1', amountAfterFee: '9' })
+    expect(useBridgeStore.getState().bridgeError).toBe('deposit_address_unverified')
+    expect(mocks.createWrapTokenTransaction).not.toHaveBeenCalled()
+    expect(signer.sendOneSided).not.toHaveBeenCalled()
+  })
+
+  it('rejects when the params cannot be fetched, so the caller retries', async () => {
+    mocks.getWrapTokenParams.mockRejectedValue(new Error('offline'))
+    await expect(useBridgeToEthereum().getBridgeTxParams()).rejects.toThrow('offline')
+    expect(useBridgeStore.getState().tariColdWalletAddress).toBe('')
+  })
+
+  it('sends the normalised amount to the pinned address, then reports tokens sent', async () => {
+    mocks.getWrapTokenParams.mockResolvedValue({ coldWalletAddress: PINNED, wrapTokenFeePercentageBps: 30 })
+    await useBridgeToEthereum().getBridgeTxParams()
+    await useBridgeToEthereum().bridgeToEthereum({ amount: '1,000.50', ethAddress: '0x1', amountAfterFee: '997' })
+    expect(signer.sendOneSided).toHaveBeenCalledWith({ amount: '1000.5', address: PINNED, paymentId: PAYMENT_ID })
+    expect(mocks.updateToTokensSent).toHaveBeenCalledTimes(1)
+    expect(signer.sendOneSided.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.updateToTokensSent.mock.invocationCallOrder[0],
+    )
   })
 })

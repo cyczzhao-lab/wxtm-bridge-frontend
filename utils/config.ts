@@ -3,6 +3,18 @@ import { createConfig, createStorage, cookieStorage, fallback, http, Transport }
 import { walletConnect } from 'wagmi/connectors'
 import type { Chain } from 'viem'
 import { KNOWN_EVM_CHAINS } from './evm-chains'
+import { config } from '@/config'
+
+// Backend-supplied RPC URLs: https only; dev builds may also use http (e.g. a local node).
+export function isAllowedRpcUrl(value: string): boolean {
+  try {
+    const { protocol } = new URL(value)
+    const isDevBuild = process.env.NODE_ENV === 'development' || config.UNIVERSE_DEV_BUILD
+    return protocol === 'https:' || (isDevBuild && protocol === 'http:')
+  } catch {
+    return false
+  }
+}
 
 export function getConfig(id?: string) {
   const { walletConnectProjectId, ethereumNodes } = useAppStore.getState()
@@ -13,7 +25,7 @@ export function getConfig(id?: string) {
   // Prefer the backend-served public RPC nodes; fall back to viem's defaults
   // when the backend has no nodes for a chain (or the list could not be fetched).
   const transportFor = (chainId: number) => {
-    const urls = urlsByChain.get(chainId)?.filter((url) => url.trim() !== '')
+    const urls = urlsByChain.get(chainId)?.filter(isAllowedRpcUrl)
     return urls?.length ? fallback(urls.map((url) => http(url))) : http()
   }
 

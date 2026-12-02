@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { bech32, bech32m } from 'bech32'
-import { isOotleAddress, isOotleParamsForNetwork } from './ootle-address'
+import { isOotleAddress, isOotleParamsForNetwork, isSameOotleAddress } from './ootle-address'
 
 // account key + view key: the Ristretto255 basepoint and the identity, both valid points
 const BASEPOINT = 'e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76'
@@ -79,5 +79,21 @@ describe('isOotleParamsForNetwork', () => {
     expect(isOotleParamsForNetwork('esmeralda', encode('otl_'), 'esmeralda')).toBe(false)
     expect(isOotleParamsForNetwork('esmeralda', 'otl_esm_cold', 'esmeralda')).toBe(false)
     expect(isOotleParamsForNetwork('esmeralda', '', 'esmeralda')).toBe(false)
+  })
+})
+
+describe('isSameOotleAddress', () => {
+  it('matches the same decoded address, whatever its case', () => {
+    const address = encode('otl_esm_')
+    expect(isSameOotleAddress(address, address.toUpperCase(), 'esmeralda')).toBe(true)
+  })
+
+  it('rejects other keys, another network and invalid addresses', () => {
+    const address = encode('otl_esm_')
+    expect(isSameOotleAddress(address, encode('otl_esm_', withKeys('00'.repeat(32), BASEPOINT)), 'esmeralda')).toBe(
+      false,
+    )
+    expect(isSameOotleAddress(encode('otl_'), encode('otl_'), 'esmeralda')).toBe(false)
+    expect(isSameOotleAddress('otl_esm_bogus', 'otl_esm_bogus', 'esmeralda')).toBe(false)
   })
 })

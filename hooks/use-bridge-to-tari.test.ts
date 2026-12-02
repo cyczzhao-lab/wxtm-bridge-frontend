@@ -1,13 +1,14 @@
 // Drives the real unwrap hook (outside React, wagmi stubbed) to check the chain registry is re-read
 // right before the irreversible burn.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { baseSepolia } from 'viem/chains'
+import { base, baseSepolia } from 'viem/chains'
 import type { AssetConfig } from '@/utils/bridge-route'
 
 const mocks = vi.hoisted(() => ({
   writeContract: vi.fn(),
   refreshOotleRegistry: vi.fn(),
   signTypedData: vi.fn(),
+  domain: { name: 'wTARI', version: '1' },
 }))
 
 vi.mock('zustand', async () => {
@@ -29,7 +30,15 @@ vi.mock('wagmi', () => ({
   useConnection: () => ({ chainId: baseSepolia.id }),
   useSwitchChain: () => ({ switchChainAsync: vi.fn() }),
   useReadContract: () => ({
-    data: ['0x0f', 'wTARI', '1', BigInt(baseSepolia.id), '0x1111111111111111111111111111111111111111', '0x', []],
+    data: [
+      '0x0f',
+      mocks.domain.name,
+      mocks.domain.version,
+      BigInt(baseSepolia.id),
+      '0x1111111111111111111111111111111111111111',
+      '0x',
+      [],
+    ],
   }),
   useWriteContract: () => ({ mutateAsync: mocks.writeContract, isPending: false, isSuccess: false, isError: false }),
 }))
@@ -70,6 +79,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.spyOn(console, 'debug').mockImplementation(() => {})
   mocks.signTypedData.mockResolvedValue(SIGNATURE)
+  mocks.domain = { name: 'wTARI', version: '1' }
   mocks.writeContract.mockResolvedValue('0xhash')
   useBridgeStore.setState({ bridgeError: '' })
   useAppStore.setState({ network: 'esmeralda' })
@@ -125,5 +135,29 @@ describe('useBridgeToTari destination check (C26)', () => {
     expect(useBridgeStore.getState().bridgeError).toBe('invalid_ootle_address')
     expect(mocks.signTypedData).not.toHaveBeenCalled()
     expect(mocks.writeContract).not.toHaveBeenCalled()
+  })
+})
+
+describe('useBridgeToTari EIP-712 domain check (SEC-27)', () => {
+  // live Base Sepolia wTARI domain is wTARI / 1
+  it.each([
+    ['name', { name: 'wXTM', version: '1' }],
+    ['version', { name: 'wTARI', version: '2' }],
+  ])('does not sign or burn when the RPC reports another domain %s', async (_, domain) => {
+    mocks.domain = domain
+    mocks.refreshOotleRegistry.mockResolvedValue([ASSET])
+    expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1', ME, DEST)).toBe(false)
+    expect(mocks.signTypedData).not.toHaveBeenCalled()
+    expect(mocks.writeContract).not.toHaveBeenCalled()
+    expect(useBridgeStore.getState().bridgeError).toBe('unwrap_domain_unverified')
+  })
+
+  it('does not sign on a chain with no pinned domain', async () => {
+    const unknown = { ...ASSET, chainId: base.id, chainName: 'Base' } as AssetConfig
+    mocks.refreshOotleRegistry.mockResolvedValue([unknown])
+    expect(await useBridgeToTari(ME, unknown).bridgeToTari('1', ME, DEST)).toBe(false)
+    expect(mocks.signTypedData).not.toHaveBeenCalled()
+    expect(mocks.writeContract).not.toHaveBeenCalled()
+    expect(useBridgeStore.getState().bridgeError).toBe('unwrap_domain_unverified')
   })
 })

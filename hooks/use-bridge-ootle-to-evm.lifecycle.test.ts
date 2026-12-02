@@ -243,3 +243,21 @@ describe('Ootle wrap create responses (phase 2)', () => {
     expect(create).not.toHaveBeenCalled()
   })
 })
+
+describe('Ootle wrap deposit address (SEC-27)', () => {
+  it('sends to the verified cold account', async () => {
+    create.mockResolvedValue({ paymentId: 'p1', clientToken: 'token1' } as never)
+    send.mockResolvedValue({ transactionId: 'tx1' })
+    wait.mockResolvedValue({ status: 'Accepted' } as never)
+    await useBridgeOotleToEvm().bridgeOotleToEvm(ARGS)
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ address: 'otl_cold' }))
+  })
+
+  it('starts nothing while the params cold account is unverified', async () => {
+    useBridgeStore.setState({ ootleColdAccountAddress: '' })
+    await useBridgeOotleToEvm().bridgeOotleToEvm(ARGS)
+    expect(useBridgeStore.getState().bridgeError).toBe('deposit_address_unverified')
+    expect(create).not.toHaveBeenCalled()
+    expect(send).not.toHaveBeenCalled()
+  })
+})

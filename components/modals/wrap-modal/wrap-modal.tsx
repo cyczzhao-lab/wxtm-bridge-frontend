@@ -46,7 +46,7 @@ export const WrapModal = ({
       ? parseFloat(
           utils.formatUnits(ongoingBridgeTx.amountAfterFee, getTransactionAmount(ongoingBridgeTx).decimals),
         ).toPrecision()
-      : feesData.amountAfterFee
+      : feesData.amountAfterFee || '—'
 
   const destAddressRaw = destAddressProp || ongoingBridgeTx?.destinationAddress || bridgeInfo.destAddress
   const destAddressPending = type === 'unwrap' ? truncateAddress(destAddressRaw || '', 15) : destAddressRaw

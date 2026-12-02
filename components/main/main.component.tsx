@@ -23,6 +23,7 @@ export const MainComponent = ({ remainingDailyLimit }: MainComponentProps) => {
   const ootleUnavailable = useBridgeStore((s) => s.ootleUnavailable)
   const ootleAssets = useBridgeStore((s) => s.ootleAssets)
   const ootleWrapInFlight = useBridgeStore((s) => s.ootleWrapInFlightId !== '')
+  const depositAddressUnverified = useBridgeStore((s) => s.depositAddressUnverified)
   const { route } = useBridgeRoute()
 
   const notices: string[] = []
@@ -33,6 +34,8 @@ export const MainComponent = ({ remainingDailyLimit }: MainComponentProps) => {
   }
   if (route.asset.kind === 'ootle') notices.push(t('ootle_no_peg_out'))
   if (ootleWrapInFlight) notices.push(t('ootle_wrap_in_flight'))
+  if (route.isWrapping && depositAddressUnverified[route.asset.tariNetwork])
+    notices.push(t('deposit_address_unverified'))
 
   const { isOffline } = useBridgeStatus()
 

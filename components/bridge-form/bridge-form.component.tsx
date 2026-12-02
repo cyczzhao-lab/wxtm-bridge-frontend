@@ -32,6 +32,10 @@ export const BridgeForm = ({ remainingDailyLimit }: MainComponentProps) => {
   const { asset, isWrapping } = route
   // No new bridge while an Ootle deposit awaits confirmation; it would take over the ongoing tx.
   const ootleWrapInFlight = useBridgeStore((s) => s.ootleWrapInFlightId !== '')
+  // Wraps wait for params whose deposit address matched the pinned one.
+  const depositAddress = useBridgeStore((s) =>
+    asset.tariNetwork === 'Ootle' ? s.ootleColdAccountAddress : s.tariColdWalletAddress,
+  )
   const {
     setValue,
     formState: { isValid },
@@ -257,7 +261,13 @@ export const BridgeForm = ({ remainingDailyLimit }: MainComponentProps) => {
                 ) : (
                   <MainButton
                     onClick={handleContinueClick}
-                    disabled={!isValid || isDisabled || ootleWrapInFlight || checkingStoredWrap}
+                    disabled={
+                      !isValid ||
+                      isDisabled ||
+                      ootleWrapInFlight ||
+                      checkingStoredWrap ||
+                      (isWrapping && !depositAddress)
+                    }
                   >
                     <div className="flex">
                       {t('continue')}

@@ -54,7 +54,7 @@ const fetchEthereumNodes = async (): Promise<PublicEthereumNodeRespDTO[]> => {
 
   try {
     const nodes = await Promise.race([request, timeout])
-    console.info('[ TAPPLET-BRIDGE ] loaded public ethereum nodes ', nodes)
+    console.info(`[ TAPPLET-BRIDGE ] loaded public ethereum nodes for ${nodes.length} chains`)
     return nodes
   } catch (error) {
     console.error('[ TAPPLET-BRIDGE ] failed to fetch public ethereum nodes ', error)
