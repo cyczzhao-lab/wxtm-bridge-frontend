@@ -176,4 +176,12 @@ describe('pinned Ootle cold account (SEC-27)', () => {
     await refreshOotleRegistry()
     expect(mocks.sendErrorMessage).toHaveBeenCalledTimes(1)
   })
+
+  it('reports nothing during a refresh while the Ootle bridge is not loaded', async () => {
+    useTariAccountStore.setState({ ootleAccount: undefined })
+    mocks.pins.esmeralda = ''
+    mocks.getParams.mockResolvedValueOnce(params(OotlePublicEvmChainDTO.status.ACTIVE))
+    await refreshOotleRegistry()
+    expect(mocks.sendErrorMessage).not.toHaveBeenCalled()
+  })
 })

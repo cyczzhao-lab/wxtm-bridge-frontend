@@ -50,8 +50,13 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
   useAppStore.setState({ network: 'esmeralda' })
   mocks.pins.esmeralda = VALID
+  mocks.sendErrorMessage.mockReset()
   useTariAccountStore.setState({ ootleAccount: undefined })
-  useBridgeStore.setState({ ootleAssets: [], ootleColdAccountAddress: '' })
+  useBridgeStore.setState({
+    ootleAssets: [],
+    ootleColdAccountAddress: '',
+    depositAddressUnverified: { Tari: false, Ootle: false },
+  })
   mocks.getParams.mockResolvedValue({
     depositAddressReady: true,
     ootleNetwork: GetOotleWrapTokenParamsRespDTO.ootleNetwork.ESMERALDA,
@@ -88,5 +93,31 @@ describe('loadOotleBridge validates the Universe Ootle account (C26)', () => {
     await loadOotleBridge()
     expect(useTariAccountStore.getState().ootleAccount).toBeUndefined()
     expect(useBridgeStore.getState().ootleAssets).toEqual([])
+  })
+})
+
+describe('loadOotleBridge reports an unverified cold account only when Ootle is offered (SEC-27)', () => {
+  beforeEach(() => {
+    mocks.pins.esmeralda = ''
+  })
+
+  it('reports it once the Ootle account is loaded', async () => {
+    mocks.getOotleAccount.mockResolvedValue({ address: VALID, network: 'esmeralda' })
+    await loadOotleBridge()
+    expect(useBridgeStore.getState().ootleColdAccountAddress).toBe('')
+    expect(mocks.sendErrorMessage).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['Universe has no Ootle wallet', () => mocks.getOotleAccount.mockRejectedValue(new Error('no Ootle wallet'))],
+    [
+      'the Ootle account is invalid',
+      () => mocks.getOotleAccount.mockResolvedValue({ address: BAD_KEY, network: 'esmeralda' }),
+    ],
+  ])('sends no ERROR message when %s', async (_, arrange) => {
+    arrange()
+    await loadOotleBridge()
+    expect(mocks.sendErrorMessage).not.toHaveBeenCalled()
+    expect(useBridgeStore.getState().depositAddressUnverified.Ootle).toBe(false)
   })
 })

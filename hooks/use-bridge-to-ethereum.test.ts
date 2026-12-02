@@ -146,6 +146,7 @@ describe('useBridgeToEthereum pinned deposit address (SEC-27)', () => {
   })
 
   it('takes the pinned address and the fee when the params match it', async () => {
+    useAppStore.setState({ network: 'MainNet' })
     mocks.getWrapTokenParams.mockResolvedValue({ coldWalletAddress: PINNED, wrapTokenFeePercentageBps: 30 })
     expect(await useBridgeToEthereum().getBridgeTxParams()).toBe(true)
     expect(useBridgeStore.getState()).toMatchObject({ tariColdWalletAddress: PINNED, wrapTokenFeePercentageBps: 30 })

@@ -83,14 +83,23 @@ export const setTariColdWalletAddress = (address: string) =>
     tariColdWalletAddress: address,
   })
 
+// Why a network's params deposit address was not accepted (undefined: it matched the pinned one).
+export type DepositAddressProblem = 'unpinned' | 'mismatch' | undefined
+
+const DEPOSIT_ADDRESS_PROBLEMS = {
+  unpinned: 'no deposit address is pinned for this network in this release',
+  mismatch: 'the backend deposit address does not match the one pinned in this release',
+}
+
 // Reports to Universe once each time a network's deposit address becomes unverified.
-export const setDepositAddressUnverified = (network: AssetConfig['tariNetwork'], unverified: boolean) => {
+export const setDepositAddressUnverified = (network: AssetConfig['tariNetwork'], problem: DepositAddressProblem) => {
   const current = useBridgeStore.getState().depositAddressUnverified
-  if (unverified && !current[network]) {
-    console.error(`[ TAPPLET-BRIDGE ] The ${network} deposit address does not match the pinned one; wraps blocked`)
-    sendErrorMessage(`Bridge ${network} deposit address does not match the address pinned in this release`)
+  if (problem && !current[network]) {
+    const message = `Bridge ${network} wraps blocked: ${DEPOSIT_ADDRESS_PROBLEMS[problem]}`
+    console.error(`[ TAPPLET-BRIDGE ] ${message}`)
+    sendErrorMessage(message)
   }
-  useBridgeStore.setState({ depositAddressUnverified: { ...current, [network]: unverified } })
+  useBridgeStore.setState({ depositAddressUnverified: { ...current, [network]: !!problem } })
 }
 
 export const setNetworks = (fromNetwork: Network, toNetwork: Network) =>

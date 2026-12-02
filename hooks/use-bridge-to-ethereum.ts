@@ -170,12 +170,12 @@ export const useBridgeToEthereum = () => {
   // address matches the address pinned for the network; only then are wraps allowed, to the pinned one.
   const getBridgeTxParams = async (): Promise<boolean> => {
     const { coldWalletAddress, wrapTokenFeePercentageBps } = await WrapTokenService.getWrapTokenParams()
-    const pinned = TARI_COLD_WALLET_ADDRESSES[useAppStore.getState().network]
-    const verified = !!pinned && isSameTariAddress(pinned, coldWalletAddress)
-    setDepositAddressUnverified('Tari', !verified)
-    setTariColdWalletAddress(verified ? pinned : '')
+    const pinned = TARI_COLD_WALLET_ADDRESSES[useAppStore.getState().network.toLowerCase()]
+    const problem = !pinned ? 'unpinned' : isSameTariAddress(pinned, coldWalletAddress) ? undefined : 'mismatch'
+    setDepositAddressUnverified('Tari', problem)
+    setTariColdWalletAddress(problem ? '' : pinned)
     setWrapTokenFeePercentageBps(wrapTokenFeePercentageBps)
-    return verified
+    return !problem
   }
 
   return {
