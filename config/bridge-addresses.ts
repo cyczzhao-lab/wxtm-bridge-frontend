@@ -1,3 +1,5 @@
+import { baseSepolia, mainnet, sepolia } from 'viem/chains'
+
 // Reviewed constants (CODEOWNERS): where wraps send funds and which token domains unwraps sign for.
 // The backend's params must match these; changing one needs a tapplet release (docs/cold-wallet-rotation.md).
 
@@ -23,11 +25,11 @@ export const OOTLE_COLD_ACCOUNT_ADDRESSES: Record<string, string> = {
 // entry refuses to sign unwraps. Base Sepolia wXTM reports an empty name and version on-chain.
 export const EIP712_DOMAINS: Record<'wxtm' | 'ootle', Record<number, { name: string; version: string }>> = {
   wxtm: {
-    1: { name: 'wXTM', version: '2' },
-    11155111: { name: 'wXTM', version: '7' },
-    84532: { name: '', version: '' },
+    [mainnet.id]: { name: 'wXTM', version: '2' },
+    [sepolia.id]: { name: 'wXTM', version: '7' },
+    [baseSepolia.id]: { name: '', version: '' },
   },
   ootle: {
-    84532: { name: 'wTARI', version: '1' },
+    [baseSepolia.id]: { name: 'wTARI', version: '1' },
   },
 }
