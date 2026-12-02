@@ -94,10 +94,11 @@ export default function Home() {
     retry: true,
   })
 
-  // The first history load, once the app config has set the backend URL.
+  // The first history load, once the app config has set the backend URL and the Tari account is known.
+  const tariAddress = tariAccount?.address
   useEffect(() => {
-    if (network) onAppConfigReady()
-  }, [network])
+    if (network && tariAddress) onAppConfigReady()
+  }, [network, tariAddress])
 
   useEffect(() => {
     // Poll every 5 min

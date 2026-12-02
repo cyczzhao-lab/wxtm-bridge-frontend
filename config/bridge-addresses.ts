@@ -18,9 +18,16 @@ export const OOTLE_COLD_ACCOUNT_ADDRESSES: Record<string, string> = {
   esmeralda: '',
 }
 
-// EIP-712 domain name/version of each token (wxtm-bridge-contracts: deploy/wxtm/0_wXTM.ts initializes wXTM
-// with symbol 'wXTM', version '1'; tasks/wtari.ts checks wTARI's domain is 'wTARI' '1').
-export const EIP712_DOMAINS = {
-  wxtm: { name: 'wXTM', version: '1' },
-  ootle: { name: 'wTARI', version: '1' },
-} as const
+// EIP-712 domain name/version of each token per chain id. Read on-chain via eip712Domain() on 2026-12-02
+// (the live tokens were upgraded since deploy, so the deploy scripts' values are stale). A chain without an
+// entry refuses to sign unwraps. Base Sepolia wXTM reports an empty name and version on-chain.
+export const EIP712_DOMAINS: Record<'wxtm' | 'ootle', Record<number, { name: string; version: string }>> = {
+  wxtm: {
+    1: { name: 'wXTM', version: '2' },
+    11155111: { name: 'wXTM', version: '7' },
+    84532: { name: '', version: '' },
+  },
+  ootle: {
+    84532: { name: 'wTARI', version: '1' },
+  },
+}
