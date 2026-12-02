@@ -19,8 +19,12 @@ describe('cspFor', () => {
   })
 
   it('allows an http://localhost backend only in a Universe dev build', () => {
-    expect(directive(cspFor(PAGE, false), 'connect-src')).toBe("connect-src 'self' https: wss:")
-    expect(directive(cspFor(PAGE, true), 'connect-src')).toBe("connect-src 'self' https: wss: http://localhost:*")
+    expect(directive(cspFor(PAGE, false), 'connect-src')).toBe(
+      "connect-src 'self' https: wss://relay.walletconnect.org wss://relay.walletconnect.com",
+    )
+    expect(directive(cspFor(PAGE, true), 'connect-src')).toBe(
+      "connect-src 'self' https: wss://relay.walletconnect.org wss://relay.walletconnect.com http://localhost:*",
+    )
   })
 
   it('locks down objects and base', () => {
@@ -29,6 +33,7 @@ describe('cspFor', () => {
     expect(csp).toContain("object-src 'none'")
     expect(csp).toContain("base-uri 'self'")
     expect(csp).not.toContain('unsafe-eval')
+    expect(csp).not.toMatch(/wss:(\s|;|$)/)
   })
 })
 

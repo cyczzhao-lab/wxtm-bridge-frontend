@@ -266,6 +266,12 @@ describe('getSafeExplorerUrl', () => {
     expect(getSafeExplorerUrl(baseSepolia.id, 'not a url')).toBe(known)
   })
 
+  it('keeps only the origin of the params URL', () => {
+    expect(getSafeExplorerUrl(baseSepolia.id, `${known}/address/0x${'1'.repeat(40)}#`)).toBe(known)
+    expect(getSafeExplorerUrl(baseSepolia.id, `${known}/?q=`)).toBe(known)
+    expect(getSafeExplorerUrl(baseSepolia.id, known.replace('https://', 'https://user:pass@'))).toBe(known)
+  })
+
   it('gives nothing for a chain without a known explorer', () => {
     expect(getSafeExplorerUrl(UNKNOWN_CHAIN_ID, 'https://explorer.example')).toBe('')
   })

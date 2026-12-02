@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url'
 import nextEnv from '@next/env'
 
 const CHARSET_META = '<meta charSet="utf-8"/>'
+const WALLETCONNECT_RELAYS = ['wss://relay.walletconnect.org', 'wss://relay.walletconnect.com']
 
 // Inline script bodies, byte for byte as the browser hashes them.
 export function inlineScripts(html) {
@@ -32,8 +33,9 @@ export function cspFor(html, devBuild) {
     // The WalletConnect modal loads wallet icons from its API and fonts from Reown.
     "img-src 'self' data: blob: https:",
     "font-src 'self' https://fonts.reown.com",
-    // The backend URL and RPC hosts come from Universe at runtime; WalletConnect needs its relay and APIs.
-    ['connect-src', "'self'", 'https:', 'wss:', ...(devBuild ? ['http://localhost:*'] : [])].join(' '),
+    // The backend URL and RPC hosts come from Universe at runtime, so any https; the only websocket is
+    // WalletConnect's relay (wagmi uses http transports).
+    ['connect-src', "'self'", 'https:', ...WALLETCONNECT_RELAYS, ...(devBuild ? ['http://localhost:*'] : [])].join(' '),
     // WalletConnect's Verify attestation iframe and Reown's secure-site iframe.
     'frame-src https://verify.walletconnect.org https://verify.walletconnect.com https://secure.walletconnect.org',
     "object-src 'none'",
