@@ -10,16 +10,17 @@ import { MainButton } from '@/components/main-button'
 import { BridgeInput } from '@/components/bridge-input'
 import { useBridgeInfo } from '@/hooks/use-bridge-info'
 import { useBridgeRoute } from '@/hooks/use-bridge-route'
-import { hasRouteFrom, hasRouteTo, pickNetwork } from '@/utils/bridge-route'
-import { parseToMaxAllowed } from '@/utils/parse-wxtm-token-amount'
-import { formatNumber, FormatPreset } from '@/utils/formatters'
+import { getSupportedChainIds, hasRouteFrom, hasRouteTo, pickNetwork } from '@/utils/bridge-route'
+import { formatTokenAmount, formatTokenCompact } from '@/utils/parse-wxtm-token-amount'
+import { config } from '@/config'
 import { useTranslation } from 'react-i18next'
 import { MainComponentProps } from '../main'
 import { setIsModalOpen, setModalStep } from '@/store/modal'
 import { useFormContext } from 'react-hook-form'
 import { setBridgeError, setNetworks, setUnconfirmedError, useBridgeStore } from '@/store/bridge'
-import { useTariAccountStore } from '@/store/account'
+import { selectUnconfirmedBurn, useTariAccountStore } from '@/store/account'
 import useTariSigner from '@/store/signer'
+import useAppStore from '@/store/app'
 import { useBridgeOotleToEvm } from '@/hooks/use-bridge-ootle-to-evm'
 import { errorSummary } from '@/utils/error-summary'
 
@@ -36,6 +37,8 @@ export const BridgeForm = ({ remainingDailyLimit }: MainComponentProps) => {
   const depositAddress = useBridgeStore((s) =>
     asset.tariNetwork === 'Ootle' ? s.ootleColdAccountAddress : s.tariColdWalletAddress,
   )
+  // and none while an earlier burn is unconfirmed; the banner above explains it
+  const burnUnconfirmed = useTariAccountStore((s) => !!selectUnconfirmedBurn(s))
   const {
     setValue,
     formState: { isValid },
@@ -50,6 +53,7 @@ export const BridgeForm = ({ remainingDailyLimit }: MainComponentProps) => {
   const ootleBalance = useTariAccountStore((s) => s.ootleAvailableBalance)
   // micro units on the Tari side
   const availableBalance = asset.tariNetwork === 'Ootle' ? ootleBalance : tariBalance
+  const network = useAppStore((s) => s.network)
 
   const { data: balanceRes } = useReadContract({
     abi: erc20Abi,
@@ -123,8 +127,8 @@ export const BridgeForm = ({ remainingDailyLimit }: MainComponentProps) => {
     setModalStep(1)
     setIsModalOpen(true)
   }
-  const evm_balance = balanceRes ? formatNumber(Number(balanceRes), FormatPreset.WXTM_LONG) : '0'
-  const isDisabled = chain === undefined
+  const ootleAssets = useBridgeStore((s) => s.ootleAssets)
+  const isDisabled = chain === undefined || !getSupportedChainIds(network, ootleAssets).includes(chain.id)
 
   const fromNetworks = networks.filter((n) => hasRouteFrom(n, networks, assets))
   const toNetworks = networks.filter((n) => hasRouteTo(n, networks, assets))
@@ -137,11 +141,16 @@ export const BridgeForm = ({ remainingDailyLimit }: MainComponentProps) => {
     setOpenDropdown(null)
   }
 
+  // the spendable balance in micro units; the EVM balance truncated from 18 decimals
+  const balanceMicro = isWrapping
+    ? availableBalance
+    : (balanceRes ?? BigInt(0)) / BigInt(10) ** BigInt(asset.evmDecimals - asset.tariDecimals)
+
   const handleMaxAmount = () => {
-    const balance = getBalance()
-    const parsedRounded = parseToMaxAllowed(balance)
-    if (balance && parsedRounded > 0) {
-      setValue('amount', parsedRounded.toString(), {
+    const cap = BigInt(asset.maxAmount) * BigInt(config.MICRO_XTM_PER_XTM)
+    const max = balanceMicro < cap ? balanceMicro : cap
+    if (max > BigInt(0)) {
+      setValue('amount', formatTokenAmount(max, 6), {
         shouldValidate: true,
         shouldDirty: true,
         shouldTouch: true,
@@ -149,16 +158,7 @@ export const BridgeForm = ({ remainingDailyLimit }: MainComponentProps) => {
     }
   }
 
-  const getBalance = (formatted = false) => {
-    return isWrapping
-      ? formatted
-        ? formatNumber(availableBalance || 0, FormatPreset.XTM_COMPACT)
-        : (availableBalance / 1_000_000).toString()
-      : evm_balance
-  }
-
-  const inputAvailableBalance = () =>
-    isWrapping ? availableBalance / 1000000 : (Number(balanceRes) ?? 0) / Math.pow(10, 18)
+  const formattedBalance = isWrapping ? formatTokenCompact(balanceMicro, 6) : formatTokenAmount(balanceMicro, 6)
 
   return (
     <div className="bg-white/50 backdrop-blur-sm shadow-xl rounded-2xl p-4 mx-auto min-h-[130px] fixed-box mb-5">
@@ -209,7 +209,7 @@ export const BridgeForm = ({ remainingDailyLimit }: MainComponentProps) => {
                       <div className="font-medium text-xs text-gray-500">{t('amount_to_bridge')}</div>
                       <BridgeInput
                         route={route}
-                        availableBalance={inputAvailableBalance()}
+                        availableBalance={balanceMicro}
                         remainingDailyLimit={remainingDailyLimit}
                       />
                     </div>
@@ -237,7 +237,7 @@ export const BridgeForm = ({ remainingDailyLimit }: MainComponentProps) => {
                             <div>{t('connect_to_view')}</div>
                           ) : (
                             <div>
-                              {getBalance(true)}&nbsp;{fromToken}
+                              {formattedBalance}&nbsp;{fromToken}
                             </div>
                           )}
                         </div>
@@ -265,6 +265,7 @@ export const BridgeForm = ({ remainingDailyLimit }: MainComponentProps) => {
                       !isValid ||
                       isDisabled ||
                       ootleWrapInFlight ||
+                      burnUnconfirmed ||
                       checkingStoredWrap ||
                       (isWrapping && !depositAddress)
                     }

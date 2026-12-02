@@ -11,6 +11,7 @@ import {
 } from '@/clients/tari-ootle-signer'
 import {
   clearOotleWrapToResume,
+  hasUnconfirmedBurn,
   refreshOotleBalance,
   setLastOngoingBridgeTx,
   useTariAccountStore,
@@ -233,6 +234,12 @@ export const useBridgeOotleToEvm = () => {
   }) => {
     if (!ootleAccount || !signer) return
     const t = i18next.getFixedT(null, 'main')
+
+    // a new ongoing record would replace the unconfirmed burn's
+    if (hasUnconfirmedBurn()) {
+      setBridgeError(t('bridge_blocked_by_unwrap'))
+      return
+    }
 
     if (!isAddress(evmAddress)) {
       setBridgeError(t('invalid_evm_address'))

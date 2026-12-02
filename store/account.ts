@@ -4,17 +4,19 @@ import useTariSigner from './signer'
 import { BackendBridgeTransaction, BackendUnwrapTransaction, CombinedBridgeTransaction } from '@/types/transactions'
 import { BridgeTxDetails } from '@/clients/tari-l1-signer'
 import { getOotleAccount, getOotleBalance, OotleAccount, OotleSignerError } from '@/clients/tari-ootle-signer'
-import { OotleWrapTokenService } from '@tari-project/wxtm-bridge-backend-api'
+import { OotleWrapTokenService, UserUnwrappedTransactionDTO } from '@tari-project/wxtm-bridge-backend-api'
 import { AssetConfig, getOotleAssets } from '@/utils/bridge-route'
 import { DepositAddressProblem, setDepositAddressUnverified, setOotleConfig, setOotleUnavailable } from './bridge'
 import useAppStore from './app'
 import { isOotleAddress, isOotleParamsForNetwork, isSameOotleAddress } from '@/utils/ootle-address'
 import { OOTLE_COLD_ACCOUNT_ADDRESSES } from '@/config/bridge-addresses'
+import { parseBaseUnits } from '@/utils/parse-wxtm-token-amount'
 import { keyedByReference } from '@/utils/ootle-wrap-reference'
 
 interface TariL1WalletStoreState {
   tariAccount?: AccountData
-  availableBalance: number
+  // micro units
+  availableBalance: bigint
   ongoingBridgeTx?: OngoingUserTransaction
   lastOngoingPaymentIdFromTU: string
   backendBridgeTxs: BackendBridgeTransaction[]
@@ -23,9 +25,13 @@ interface TariL1WalletStoreState {
   detailedTx?: CombinedBridgeTransaction | null
   ootleAccount?: OotleAccount
   // micro TARI
-  ootleAvailableBalance: number
+  // micro units
+  ootleAvailableBalance: bigint
   // An Ootle wrap whose deposit was sent but not yet confirmed with tokens-sent.
   ootleWrapToResume?: BridgeTxDetails
+  // A saved unconfirmed burn restored while the ongoing slot held another record: it blocks, shows and is
+  // watched from here instead.
+  heldBurn?: OngoingUserTransaction
 }
 
 const initialState: TariL1WalletStoreState = {
@@ -33,13 +39,13 @@ const initialState: TariL1WalletStoreState = {
     account_id: 0,
     address: '',
   },
-  availableBalance: 0,
+  availableBalance: BigInt(0),
   ongoingBridgeTx: undefined,
   lastOngoingPaymentIdFromTU: '',
   backendBridgeTxs: [],
   backendUnwrapTxs: [],
   combinedBridgeTxs: [],
-  ootleAvailableBalance: 0,
+  ootleAvailableBalance: BigInt(0),
 }
 
 export const useTariAccountStore = create<TariL1WalletStoreState>()(() => ({
@@ -69,7 +75,7 @@ export const setTariAccount = async () => {
     const ongoingBridgeTx = await signer.getOngoingBridgeTx()
 
     useTariAccountStore.setState({
-      availableBalance: balance?.available_balance || 0,
+      availableBalance: parseBaseUnits(balance?.available_balance ?? 0),
       lastOngoingPaymentIdFromTU: ongoingBridgeTx?.paymentId ?? '',
       ootleWrapToResume:
         ongoingBridgeTx?.network === 'Ootle' && ongoingBridgeTx.clientToken && ongoingBridgeTx.ootleTransactionId
@@ -85,11 +91,149 @@ export const setTariAccount = async () => {
 export const setLastOngoingBridgeTx = (ongoingBridgeTx: OngoingUserTransaction) =>
   useTariAccountStore.setState({ ongoingBridgeTx })
 
+// A burn submitted here and still pending: until the backend lists it, its record is what tracks it.
+export const hasPendingLocalBurn = (): boolean => {
+  const tx = useTariAccountStore.getState().ongoingBridgeTx
+  return tx?.type === 'unwrap' && !!tx.transactionHash && tx.status === UserUnwrappedTransactionDTO.status.PENDING
+}
+
+// A burn submitted here whose receipt has not confirmed it.
+export const isUnconfirmedBurn = (tx: OngoingUserTransaction | undefined): boolean =>
+  tx?.type === 'unwrap' && tx.unconfirmedBurnChainId !== undefined
+
+// The unconfirmed burn, in the slot or held: no new bridge starts until it is confirmed (or listed by the
+// backend) or the user dismisses it.
+export const selectUnconfirmedBurn = (s: TariL1WalletStoreState) =>
+  isUnconfirmedBurn(s.ongoingBridgeTx) ? s.ongoingBridgeTx : s.heldBurn
+export const hasUnconfirmedBurn = (): boolean => !!selectUnconfirmedBurn(useTariAccountStore.getState())
+
+const sameHash = (a: string | undefined, b: string | undefined) => !!a && !!b && a.toLowerCase() === b.toLowerCase()
+const isBurnOf = (tx: OngoingUserTransaction | undefined, hashes: string[]) =>
+  tx?.type === 'unwrap' && hashes.some((hash) => sameHash(hash, tx.transactionHash))
+
+// The burn with this hash, in the slot or held.
+export const findLocalBurn = (hash: string) => {
+  const { ongoingBridgeTx, heldBurn } = useTariAccountStore.getState()
+  return [ongoingBridgeTx, heldBurn].find((tx) => isBurnOf(tx, [hash]))
+}
+
+// An unconfirmed burn outlives a reload in localStorage, under the Universe network and the burning address.
+const BURN_KEY_PREFIX = 'tari-bridge:unconfirmed-burn:'
+const burnKey = (evmAddress: string) =>
+  `${BURN_KEY_PREFIX}${useAppStore.getState().network}:${evmAddress.toLowerCase()}`
+
+export const saveUnconfirmedBurn = (evmAddress: string, burn: OngoingUserTransaction) => {
+  try {
+    localStorage.setItem(burnKey(evmAddress), JSON.stringify(burn))
+  } catch (error) {
+    console.error('[ TAPPLET-BRIDGE ] Could not save the unconfirmed burn: ', error)
+  }
+}
+
+// Drops the saved copy of the burn with one of these hashes (and any unreadable entry).
+export const forgetUnconfirmedBurn = (...hashes: string[]) => {
+  try {
+    const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '')
+    for (const key of keys.filter((k) => k.startsWith(BURN_KEY_PREFIX))) {
+      let hash = ''
+      try {
+        hash = String(JSON.parse(localStorage.getItem(key) ?? '').transactionHash).toLowerCase()
+      } catch {
+        // unreadable: dropped below
+      }
+      if (!hash || hashes.some((h) => h.toLowerCase() === hash)) localStorage.removeItem(key)
+    }
+  } catch (error) {
+    console.error('[ TAPPLET-BRIDGE ] Could not clear the saved unconfirmed burn: ', error)
+  }
+}
+
+// Puts this address's saved unconfirmed burn back in the ongoing slot unless the slot holds the same or a
+// newer burn; returns it so its receipt can be watched again. Unreadable data is dropped.
+export const restoreUnconfirmedBurn = (evmAddress: string): OngoingUserTransaction | undefined => {
+  let burn
+  try {
+    const raw = localStorage.getItem(burnKey(evmAddress))
+    if (!raw) return undefined
+    burn = JSON.parse(raw)
+  } catch {
+    burn = undefined
+  }
+  if (
+    burn?.type !== 'unwrap' ||
+    !/^0x[0-9a-fA-F]{64}$/.test(burn.transactionHash) ||
+    !Number.isInteger(burn.unconfirmedBurnChainId) ||
+    typeof burn.amount !== 'string' ||
+    Number.isNaN(new Date(burn.createdAt).getTime())
+  ) {
+    try {
+      localStorage.removeItem(burnKey(evmAddress))
+    } catch {
+      // storage unavailable: nothing to drop
+    }
+    return undefined
+  }
+  const { ongoingBridgeTx: current, heldBurn } = useTariAccountStore.getState()
+  if (isBurnOf(current, [burn.transactionHash]) || isBurnOf(heldBurn, [burn.transactionHash])) {
+    // already tracked here; once the backend's row holds the slot, the saved copy is no longer needed
+    if (isBurnOf(current, [burn.transactionHash]) && !isUnconfirmedBurn(current)) {
+      forgetUnconfirmedBurn(burn.transactionHash)
+    }
+    return undefined
+  }
+  const restored: OngoingUserTransaction = { ...burn, showModal: false }
+  // never replace another record: hold the burn beside it instead
+  if (current) useTariAccountStore.setState({ heldBurn: restored })
+  else setLastOngoingBridgeTx(restored)
+  return restored
+}
+
+// Drops the burn with one of these hashes, from the slot or held, and its saved copy; the Universe payment id
+// stays.
+export const removeLocalBurn = (...hashes: string[]) => {
+  const { ongoingBridgeTx, heldBurn } = useTariAccountStore.getState()
+  if (isBurnOf(ongoingBridgeTx, hashes)) useTariAccountStore.setState({ ongoingBridgeTx: undefined })
+  if (isBurnOf(heldBurn, hashes)) useTariAccountStore.setState({ heldBurn: undefined })
+  forgetUnconfirmedBurn(...hashes)
+}
+
+// Updates the burn with this hash (a new hash once sped up, its nonce once known) and its saved copy.
+export const updateLocalBurn = (
+  evmAddress: string,
+  hash: string,
+  changes: { transactionHash?: string; unconfirmedBurnNonce?: number },
+) => {
+  const { ongoingBridgeTx, heldBurn } = useTariAccountStore.getState()
+  for (const key of ['ongoingBridgeTx', 'heldBurn'] as const) {
+    const burn = key === 'ongoingBridgeTx' ? ongoingBridgeTx : heldBurn
+    if (!isBurnOf(burn, [hash])) continue
+    const updated = { ...burn, ...changes } as OngoingUserTransaction
+    useTariAccountStore.setState({ [key]: updated })
+    saveUnconfirmedBurn(evmAddress, updated)
+  }
+}
+
+// The burn's receipt confirmed it: it no longer holds back new bridges or needs saving.
+export const confirmLocalBurn = (hash: string) => {
+  const { ongoingBridgeTx, heldBurn } = useTariAccountStore.getState()
+  if (ongoingBridgeTx && isBurnOf(ongoingBridgeTx, [hash])) {
+    setLastOngoingBridgeTx({ ...ongoingBridgeTx, unconfirmedBurnChainId: undefined })
+  }
+  if (isBurnOf(heldBurn, [hash])) useTariAccountStore.setState({ heldBurn: undefined })
+  forgetUnconfirmedBurn(hash)
+}
+
 export const removeOngoingTransaction = () => {
   useTariAccountStore.setState({
     ongoingBridgeTx: undefined,
     lastOngoingPaymentIdFromTU: '',
   })
+}
+
+// For closing a bridge that ended here: a submitted burn's pending record (from this attempt or an earlier
+// one) stays, since it is what tracks that burn.
+export const removeOngoingTransactionExceptBurn = () => {
+  if (!hasPendingLocalBurn()) removeOngoingTransaction()
 }
 
 export const getBackendBridgeTxsFromTU = async () => {
@@ -140,7 +284,7 @@ export const clearOotleWrapToResume = () => useTariAccountStore.setState({ ootle
 export const refreshOotleBalance = async () => {
   try {
     const balance = await getOotleBalance()
-    useTariAccountStore.setState({ ootleAvailableBalance: Number(balance.available) })
+    useTariAccountStore.setState({ ootleAvailableBalance: parseBaseUnits(balance.available) })
   } catch (error) {
     console.error('[ TAPPLET-BRIDGE ] error getting the Ootle balance: ', error)
   }
@@ -180,7 +324,7 @@ async function fetchOotleRegistry(): Promise<
       ? undefined
       : 'mismatch'
   return {
-    assets: getOotleAssets(params),
+    assets: getOotleAssets(params, network),
     coldAccountAddress: depositAddressProblem ? '' : pinned,
     depositAddressProblem,
     // older backends omit it; create's 503 is the authority either way

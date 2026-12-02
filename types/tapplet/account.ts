@@ -28,4 +28,8 @@ export type OngoingUserTransaction = (
   showModal?: boolean
   // set only for Ootle (TARI <-> wTARI) transactions
   ootleChainId?: number
+  // set on a burn submitted here until its receipt confirms it: the chain it was sent on
+  unconfirmedBurnChainId?: number
+  // that burn's nonce, once an RPC has seen it: how a replacement is noticed after a reload
+  unconfirmedBurnNonce?: number
 }

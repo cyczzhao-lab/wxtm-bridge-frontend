@@ -3,11 +3,15 @@ import Image from 'next/image'
 
 import { Trans, useTranslation } from 'react-i18next'
 import { useBridgeRoute } from '@/hooks/use-bridge-route'
+import { useBridgeStore } from '@/store/bridge'
+import { buildEtherscanLink } from '@/utils/tariNetwork'
+import { openExternalLink } from '@/utils/universe'
 
 export const InfoModal: React.FC = ({}) => {
   const { t } = useTranslation('main', { useSuspense: false })
   // shown while signing an unwrap, so the selected route is the one in progress
-  const { evmToken } = useBridgeRoute().route.asset
+  const { evmToken, chainName, explorerUrl } = useBridgeRoute().route.asset
+  const txHash = useBridgeStore((s) => s.unwrapTxHash)
 
   return (
     <div className="w-full flex flex-col p-6">
@@ -22,13 +26,25 @@ export const InfoModal: React.FC = ({}) => {
               className="rounded-full object-cover"
             />
           </div>
-          <div className="font-semibold text-lg mt-2">{t('unwrap_info')}</div>
+          <div className="font-semibold text-lg mt-2">{t(txHash ? 'unwrap_submitted' : 'unwrap_info')}</div>
           <div className="font-normal text-xs mt-2 text-center px-3">
-            <Trans
-              i18nKey="unwrap_info_message"
-              values={{ evmToken }}
-              components={{ bold: <span className="font-bold" /> }}
-            />
+            {txHash ? (
+              <>
+                {t('unwrap_submitted_message', { chain: chainName })}{' '}
+                <a
+                  onClick={(e) => openExternalLink(buildEtherscanLink(txHash, explorerUrl), e)}
+                  className="underline cursor-pointer break-all"
+                >
+                  {txHash}
+                </a>
+              </>
+            ) : (
+              <Trans
+                i18nKey="unwrap_info_message"
+                values={{ evmToken }}
+                components={{ bold: <span className="font-bold" /> }}
+              />
+            )}
           </div>
         </div>
 

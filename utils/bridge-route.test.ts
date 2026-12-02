@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GetOotleWrapTokenParamsRespDTO, OotlePublicEvmChainDTO } from '@tari-project/wxtm-bridge-backend-api'
-import { base, baseSepolia, mainnet, sepolia } from 'viem/chains'
+import { arbitrumSepolia, base, baseSepolia, mainnet, sepolia } from 'viem/chains'
 import {
   amountAfterFee,
   deriveRoute,
   evmToTariUnits,
   getNetworkChoices,
   getOotleAssets,
+  getSupportedChainIds,
   getOotleUnwrapRefusal,
   getSafeExplorerUrl,
   getTransactionAsset,
@@ -28,6 +29,10 @@ const { WTARI_DEPLOYMENTS } = await vi.hoisted(async () => {
     [chains.base.id]: {
       wTARI: '0x3333333333333333333333333333333333333333',
       wTARIBridge: '0x4444444444444444444444444444444444444444',
+    },
+    [chains.arbitrumSepolia.id]: {
+      wTARI: '0x9191919191919191919191919191919191919191',
+      wTARIBridge: '0x9292929292929292929292929292929292929292',
     },
     [chains.sepolia.id]: {
       wTARI: '0x7777777777777777777777777777777777777777',
@@ -74,7 +79,7 @@ function params(chains: OotlePublicEvmChainDTO[]): GetOotleWrapTokenParamsRespDT
 
 const fixture = params([
   chain(baseSepolia.id, OotlePublicEvmChainDTO.status.ACTIVE, 'Base Sepolia'),
-  chain(base.id, OotlePublicEvmChainDTO.status.UNWRAP_ONLY, 'Base'),
+  chain(arbitrumSepolia.id, OotlePublicEvmChainDTO.status.UNWRAP_ONLY, 'Arbitrum Sepolia'),
   chain(UNKNOWN_CHAIN_ID, OotlePublicEvmChainDTO.status.ACTIVE, 'Unknown'),
 ])
 
@@ -88,11 +93,11 @@ describe('getOotleAssets', () => {
     // count only this test's calls; spies made while collecting other suites are reused
     warn.mockClear()
 
-    const assets = getOotleAssets(fixture)
+    const assets = getOotleAssets(fixture, 'esmeralda')
 
     expect(assets.map((a) => [a.chainId, a.status])).toEqual([
       [baseSepolia.id, 'active'],
-      [base.id, 'unwrap_only'],
+      [arbitrumSepolia.id, 'unwrap_only'],
     ])
     expect(assets[0]).toMatchObject({
       kind: 'ootle',
@@ -112,13 +117,19 @@ describe('getOotleAssets', () => {
   })
 
   it('labels chains with the viem name, not the params name', () => {
-    const [asset] = getOotleAssets(params([chain(baseSepolia.id, OotlePublicEvmChainDTO.status.ACTIVE, 'Ethereum')]))
+    const [asset] = getOotleAssets(
+      params([chain(baseSepolia.id, OotlePublicEvmChainDTO.status.ACTIVE, 'Ethereum')]),
+      'esmeralda',
+    )
     expect(asset.chainName).toBe(baseSepolia.name)
   })
 
   it('hides disabled chains', () => {
     expect(
-      getOotleAssets(params([chain(baseSepolia.id, OotlePublicEvmChainDTO.status.DISABLED, 'Base Sepolia')])),
+      getOotleAssets(
+        params([chain(baseSepolia.id, OotlePublicEvmChainDTO.status.DISABLED, 'Base Sepolia')]),
+        'esmeralda',
+      ),
     ).toEqual([])
   })
 
@@ -130,22 +141,33 @@ describe('getOotleAssets', () => {
       wTARI: '0x9999999999999999999999999999999999999999',
     }
 
-    expect(getOotleAssets(params([mismatched]))).toEqual([])
+    expect(getOotleAssets(params([mismatched]), 'esmeralda')).toEqual([])
     expect(warn).toHaveBeenCalledTimes(1)
   })
 
   it('refuses a known chain without a wTARI deployment', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
-    expect(getOotleAssets(params([chain(mainnet.id, OotlePublicEvmChainDTO.status.ACTIVE, 'Ethereum')]))).toEqual([])
+    expect(
+      getOotleAssets(params([chain(mainnet.id, OotlePublicEvmChainDTO.status.ACTIVE, 'Ethereum')]), 'mainnet'),
+    ).toEqual([])
+  })
+
+  it('hides a chain on the other side of the mainnet/testnet line from the Universe network', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const active = OotlePublicEvmChainDTO.status.ACTIVE
+    expect(getOotleAssets(params([chain(base.id, active, 'Base')]), 'esmeralda')).toEqual([])
+    expect(getOotleAssets(params([chain(baseSepolia.id, active, 'Base Sepolia')]), 'mainnet')).toEqual([])
+    expect(getOotleAssets(params([chain(base.id, active, 'Base')]), 'mainnet').map((a) => a.chainId)).toEqual([base.id])
+    expect(getOotleAssets(params([chain(baseSepolia.id, active, 'Base Sepolia')]), '')).toEqual([])
   })
 })
 
 describe('deriveRoute', () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   const wxtm = getWxtmAsset(undefined, true, 50, 50)
-  const assets = [wxtm, ...getOotleAssets(fixture)]
+  const assets = [wxtm, ...getOotleAssets(fixture, 'esmeralda')]
   const activeChain = { kind: 'evm' as const, chainId: baseSepolia.id, asset: 'ootle' as const }
-  const retiringChain = { kind: 'evm' as const, chainId: base.id, asset: 'ootle' as const }
+  const retiringChain = { kind: 'evm' as const, chainId: arbitrumSepolia.id, asset: 'ootle' as const }
   const unknownChain = { kind: 'evm' as const, chainId: UNKNOWN_CHAIN_ID, asset: 'ootle' as const }
   const ethereum = { kind: 'evm' as const, chainId: wxtm.chainId, asset: 'wxtm' as const }
 
@@ -177,13 +199,15 @@ describe('deriveRoute', () => {
     const networks = getNetworkChoices(assets)
     const byName = (name: string) => networks.find((n) => n.name === name)!
 
-    expect(networks.map((n) => n.name)).toEqual(['Tari', 'Ethereum', 'Ootle', 'Base Sepolia', 'Base'])
+    expect(networks.map((n) => n.name)).toEqual(['Tari', 'Ethereum', 'Ootle', 'Base Sepolia', 'Arbitrum Sepolia'])
     expect(pickNetwork('from', byName('Ootle'), byName('Tari'), byName('Ethereum'), networks, assets)).toEqual({
       from: byName('Ootle'),
       to: byName('Base Sepolia'),
     })
-    expect(pickNetwork('from', byName('Base'), byName('Ootle'), byName('Base Sepolia'), networks, assets)).toEqual({
-      from: byName('Base'),
+    expect(
+      pickNetwork('from', byName('Arbitrum Sepolia'), byName('Ootle'), byName('Base Sepolia'), networks, assets),
+    ).toEqual({
+      from: byName('Arbitrum Sepolia'),
       to: byName('Ootle'),
     })
   })
@@ -201,7 +225,7 @@ describe('wXTM and wTARI on the same chain', () => {
     const wxtm = getWxtmAsset(sepolia.id, false, 50, 50)
     const assets = [
       wxtm,
-      ...getOotleAssets(params([chain(sepolia.id, OotlePublicEvmChainDTO.status.ACTIVE, 'Sepolia')])),
+      ...getOotleAssets(params([chain(sepolia.id, OotlePublicEvmChainDTO.status.ACTIVE, 'Sepolia')]), 'esmeralda'),
     ]
     const wxtmOption = { kind: 'evm' as const, chainId: sepolia.id, asset: 'wxtm' as const }
     const wtariOption = { kind: 'evm' as const, chainId: sepolia.id, asset: 'ootle' as const }
@@ -220,10 +244,10 @@ describe('wXTM and wTARI on the same chain', () => {
 describe('getTransactionAsset', () => {
   it('picks the Ootle chain asset, else wXTM', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const assets = [getWxtmAsset(undefined, true, 50, 50), ...getOotleAssets(fixture)]
+    const assets = [getWxtmAsset(undefined, true, 50, 50), ...getOotleAssets(fixture, 'esmeralda')]
 
     expect(getTransactionAsset(undefined, assets)?.kind).toBe('wxtm')
-    expect(getTransactionAsset(base.id, assets)?.chainId).toBe(base.id)
+    expect(getTransactionAsset(arbitrumSepolia.id, assets)?.chainId).toBe(arbitrumSepolia.id)
     expect(getTransactionAsset(UNKNOWN_CHAIN_ID, assets)).toBeUndefined()
   })
 })
@@ -295,11 +319,11 @@ describe('isSameOption and networkOptionKey', () => {
 describe('getOotleUnwrapRefusal', () => {
   const loaded = () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
-    return getOotleAssets(fixture)
+    return getOotleAssets(fixture, 'esmeralda')
   }
   const fresh = (status: OotlePublicEvmChainDTO.status) => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
-    return getOotleAssets(params([chain(baseSepolia.id, status, 'Base Sepolia')]))
+    return getOotleAssets(params([chain(baseSepolia.id, status, 'Base Sepolia')]), 'esmeralda')
   }
 
   it('allows the burn while the chain is active or unwrap_only', () => {
@@ -325,5 +349,21 @@ describe('getOotleUnwrapRefusal', () => {
   it('fails closed when the registry could not be read', () => {
     const [asset] = loaded()
     expect(getOotleUnwrapRefusal(asset, undefined)).toBe('ootle_chain_check_failed')
+  })
+})
+
+describe('getSupportedChainIds', () => {
+  it("is the side's wXTM chains plus the Ootle asset chains", () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const ootle = getOotleAssets(fixture, 'esmeralda')
+    expect(new Set(getSupportedChainIds('esmeralda', []))).toEqual(new Set([sepolia.id, baseSepolia.id]))
+    expect(new Set(getSupportedChainIds('esmeralda', ootle))).toEqual(
+      new Set([sepolia.id, baseSepolia.id, arbitrumSepolia.id]),
+    )
+    expect(getSupportedChainIds('mainnet', [])).toEqual([mainnet.id])
+  })
+
+  it('is empty while the Universe network is unknown', () => {
+    expect(getSupportedChainIds('', [])).toEqual([])
   })
 })

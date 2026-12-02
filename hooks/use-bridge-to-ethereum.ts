@@ -1,6 +1,11 @@
 import { useMutation } from '@tanstack/react-query'
 
-import { UpdateToTokensSentReqDTO, UserTransactionDTO, WrapTokenService } from '@tari-project/wxtm-bridge-backend-api'
+import {
+  GetWrapTokenParamsRespDTO,
+  UpdateToTokensSentReqDTO,
+  UserTransactionDTO,
+  WrapTokenService,
+} from '@tari-project/wxtm-bridge-backend-api'
 
 import {
   claimBridgeStart,
@@ -9,6 +14,7 @@ import {
   setBridgeError,
   setDepositAddressUnverified,
   setTariColdWalletAddress,
+  setUnwrapTokenFeePercentageBps,
   setUnconfirmedError,
   setWrapTokenFeePercentageBps,
 } from '@/store/bridge'
@@ -19,7 +25,7 @@ import useTariSigner from '@/store/signer'
 import { normalizeWxtmTokenAmount, parseWxtmTokenAmount } from '@/utils/parse-wxtm-token-amount'
 import { stringifyProperties } from '@/utils/stringifyProperties'
 import { useBridgeTransaction } from './use-bridge-transaction'
-import { setLastOngoingBridgeTx, useTariAccountStore } from '@/store/account'
+import { hasUnconfirmedBurn, setLastOngoingBridgeTx, useTariAccountStore } from '@/store/account'
 import useAppStore from '@/store/app'
 import { TARI_COLD_WALLET_ADDRESSES } from '@/config/bridge-addresses'
 import { isSameTariAddress } from '@/utils/tari-address'
@@ -45,6 +51,11 @@ export const useBridgeToEthereum = () => {
     // Only set once the params' address matched the pinned one.
     if (!tariColdWalletAddress) {
       setBridgeError(i18next.getFixedT(null, 'main')('deposit_address_unverified'))
+      return
+    }
+    // a new ongoing record would replace the unconfirmed burn's
+    if (hasUnconfirmedBurn()) {
+      setBridgeError(i18next.getFixedT(null, 'main')('bridge_blocked_by_unwrap'))
       return
     }
     const startId = claimBridgeStart()
@@ -169,12 +180,21 @@ export const useBridgeToEthereum = () => {
   // Throws when the params can't be fetched, for the caller to retry. Returns whether the params'
   // address matches the address pinned for the network; only then are wraps allowed, to the pinned one.
   const getBridgeTxParams = async (): Promise<boolean> => {
-    const { coldWalletAddress, wrapTokenFeePercentageBps } = await WrapTokenService.getWrapTokenParams()
+    // shortcut: the client type lacks unwrapTokenFeePercentageBps; drop the intersection once a client release has it.
+    const params: GetWrapTokenParamsRespDTO & { unwrapTokenFeePercentageBps?: unknown } =
+      await WrapTokenService.getWrapTokenParams()
+    const { coldWalletAddress, wrapTokenFeePercentageBps, unwrapTokenFeePercentageBps: unwrapFeeBps } = params
     const pinned = TARI_COLD_WALLET_ADDRESSES[useAppStore.getState().network.toLowerCase()]
     const problem = !pinned ? 'unpinned' : isSameTariAddress(pinned, coldWalletAddress) ? undefined : 'mismatch'
     setDepositAddressUnverified('Tari', problem)
     setTariColdWalletAddress(problem ? '' : pinned)
     setWrapTokenFeePercentageBps(wrapTokenFeePercentageBps)
+    // anything but a valid basis-point figure leaves the unwrap fee unknown
+    setUnwrapTokenFeePercentageBps(
+      typeof unwrapFeeBps === 'number' && Number.isInteger(unwrapFeeBps) && unwrapFeeBps >= 0 && unwrapFeeBps <= 10000
+        ? unwrapFeeBps
+        : undefined,
+    )
     return !problem
   }
 

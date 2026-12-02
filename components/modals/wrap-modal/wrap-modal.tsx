@@ -4,7 +4,6 @@ import { useBridgeInfo } from '@/hooks/use-bridge-info'
 import { getTransactionAmount, getWrapModalTitle } from '@/utils/transaction'
 import { truncateAddress } from '@/utils/truncate'
 import { openExternalLink } from '@/utils/universe'
-import { utils } from 'ethers'
 import Image from 'next/image'
 import React from 'react'
 import { useTranslation } from 'react-i18next'
@@ -14,6 +13,7 @@ import { WrapModalProps } from './wrap-modal.types'
 import { useTariAccountStore } from '@/store/account'
 import { useBridgeRoute } from '@/hooks/use-bridge-route'
 import { getUnlistedOotleLabels } from '@/utils/bridge-route'
+import { formatTokenAmount, parseBaseUnits } from '@/utils/parse-wxtm-token-amount'
 
 /** @TODO Refactor and get rid of conditional display here create unwrap-modal and use it for unwrap txs */
 export const WrapModal = ({
@@ -40,13 +40,17 @@ export const WrapModal = ({
     ethereumAddress!,
     tariWalletAddress!,
   )
-  const amountAfterFeePending = amountAfterFeeProp
-    ? parseFloat(utils.formatUnits(amountAfterFeeProp, type === 'wrap' ? 6 : 18)).toPrecision()
-    : ongoingBridgeTx?.amountAfterFee
-      ? parseFloat(
-          utils.formatUnits(ongoingBridgeTx.amountAfterFee, getTransactionAmount(ongoingBridgeTx).decimals),
-        ).toPrecision()
-      : feesData.amountAfterFee || '—'
+  // '' (shown as "fee unknown") for an unwrap recorded while its fee was unknown
+  const amountAfterFeePending =
+    amountAfterFeeProp !== undefined
+      ? amountAfterFeeProp && formatTokenAmount(parseBaseUnits(amountAfterFeeProp), type === 'wrap' ? 6 : 18)
+      : ongoingBridgeTx
+        ? ongoingBridgeTx.amountAfterFee &&
+          formatTokenAmount(
+            parseBaseUnits(ongoingBridgeTx.amountAfterFee),
+            getTransactionAmount(ongoingBridgeTx).decimals,
+          )
+        : feesData.amountAfterFee
 
   const destAddressRaw = destAddressProp || ongoingBridgeTx?.destinationAddress || bridgeInfo.destAddress
   const destAddressPending = type === 'unwrap' ? truncateAddress(destAddressRaw || '', 15) : destAddressRaw
@@ -92,7 +96,7 @@ export const WrapModal = ({
           <div className="font-medium">
             <div className="text-xs text-gray-500">{t('amount_to_receive')}</div>
             <div className="text-sm">
-              {amountAfterFeePending} {bridgeInfo.toToken}
+              {amountAfterFeePending ? `${amountAfterFeePending} ${bridgeInfo.toToken}` : t('fee_unknown')}
             </div>
           </div>
 

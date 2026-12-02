@@ -1,8 +1,8 @@
-import { config } from '@/config'
 import { utils } from 'ethers'
+import { formatUnits } from 'viem'
 
 export function parseWxtmTokenAmount(amount: string): string {
-  if (amount.split('.')[1] && amount.split('.')[1][0].length > 6) {
+  if ((amount.split('.')[1]?.length ?? 0) > 6) {
     throw new Error('Invalid amount: more than 6 decimal places')
   }
 
@@ -17,35 +17,34 @@ export function normalizeWxtmTokenAmount(amount: string): string {
   return utils.formatUnits(parseWxtmTokenAmount(amount), 6).replace(/\.0$/, '')
 }
 
-export function parseToMaxAllowed(
-  input: string,
-  maxValue = config.MAX_BRIDGE_AMOUNT,
-  maxDecimals: number = 6,
-): number {
-  const cleaned = input.replace(/,/g, '')
-  let num = Number(cleaned)
-
-  if (isNaN(num)) {
-    throw new Error(`Invalid number input: ${input}`)
-  }
-
-  // Round to maxDecimals decimal places
-  const factor = Math.pow(10, maxDecimals)
-  num = Math.round(num * factor) / factor
-
-  // Cap to maxValue
-  if (num > maxValue) {
-    num = maxValue
-  }
-
-  return num
+// The bridge pays out in 6-decimal units, so an 18-decimal amount must be a whole number of them.
+export function isWholeMicroUnit(value: bigint): boolean {
+  return value % BigInt(10) ** BigInt(12) === BigInt(0)
 }
 
-// Compared in micro units, so a remaining limit of 0 (or under 1 XTM) still blocks.
-export function isOverDailyLimit(amount: string, limitMicro: string): boolean {
-  return BigInt(parseWxtmTokenAmount(amount)) > BigInt(limitMicro)
+// A token amount for display, truncated (never rounded up) to 6 decimals.
+export function formatTokenAmount(value: bigint, decimals: number): string {
+  const step = BigInt(10) ** BigInt(Math.max(decimals - 6, 0))
+  return formatUnits(value - (value % step), decimals)
 }
 
-export const microXtmToXtm = (microXtm: string | bigint): number => {
-  return Number(BigInt(microXtm) / BigInt(config.MICRO_XTM_PER_XTM))
+// A compact display such as 1.99M, truncated; Intl formats the decimal string exactly, without floats.
+export function formatTokenCompact(value: bigint, decimals: number): string {
+  return new Intl.NumberFormat('en', {
+    notation: 'compact',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+    roundingMode: 'trunc',
+  }).format(formatTokenAmount(value, decimals) as Intl.StringNumericLiteral)
+}
+
+// An amount in base units from Universe or the backend; 0 when it is not a whole non-negative number, so a
+// bad value can't crash a render and only ever under-reports a balance.
+export function parseBaseUnits(value: unknown): bigint {
+  try {
+    const amount = BigInt(value as string | number)
+    return amount > BigInt(0) ? amount : BigInt(0)
+  } catch {
+    return BigInt(0)
+  }
 }

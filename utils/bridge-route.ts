@@ -4,7 +4,7 @@ import { mainnet, sepolia } from 'viem/chains'
 import type { Network } from '@/components/network-box'
 import type { NetworkOption } from '@/store/bridge'
 import { config } from '@/config'
-import { KNOWN_EVM_CHAINS } from './evm-chains'
+import { getEvmChainsFor, isOnNetworkSide, KNOWN_EVM_CHAINS } from './evm-chains'
 
 export type AssetConfig = {
   kind: 'wxtm' | 'ootle'
@@ -24,7 +24,8 @@ export type AssetConfig = {
   explorerUrl: string
   // undefined for wXTM until its wrap params load
   wrapFeeBps: number | undefined
-  unwrapFeeBps: number
+  // undefined when the backend does not report it
+  unwrapFeeBps: number | undefined
 }
 
 export type BridgeRoute = {
@@ -60,7 +61,7 @@ export function getWxtmAsset(
   connectedChainId: number | undefined,
   isMainNet: boolean,
   wrapFeeBps: number | undefined,
-  unwrapFeeBps: number,
+  unwrapFeeBps: number | undefined,
 ): AssetConfig {
   let chainId: number = isMainNet ? mainnet.id : sepolia.id
   if (connectedChainId !== undefined && getDeployments(connectedChainId).wXTM) {
@@ -89,9 +90,20 @@ export function getWxtmAsset(
   }
 }
 
-// One asset per params chain that is active or unwrap_only, compiled into the frontend,
-// and whose wTARI addresses match the contracts package.
-export function getOotleAssets(params: GetOotleWrapTokenParamsRespDTO): AssetConfig[] {
+// The chains either flow may run on, the one list the form, the header and the unwrap check use: the wXTM
+// deployments on the Universe network's side, and the Ootle asset chains (already limited to that side).
+// None while the network is unknown.
+export function getSupportedChainIds(network: string, ootleAssets: AssetConfig[]): number[] {
+  if (!network) return []
+  const wxtmChains = getEvmChainsFor(network)
+    .filter((chain) => getDeployments(chain.id).wXTM)
+    .map((chain) => chain.id)
+  return [...new Set([...wxtmChains, ...ootleAssets.map((asset) => asset.chainId)])]
+}
+
+// One asset per params chain that is active or unwrap_only, compiled into the frontend, on the Universe
+// network's side of the mainnet/testnet line, and whose wTARI addresses match the contracts package.
+export function getOotleAssets(params: GetOotleWrapTokenParamsRespDTO, network: string): AssetConfig[] {
   const assets: AssetConfig[] = []
 
   for (const chain of params.chains) {
@@ -106,6 +118,11 @@ export function getOotleAssets(params: GetOotleWrapTokenParamsRespDTO): AssetCon
 
     if (!KNOWN_EVM_CHAINS[chain.chainId]) {
       console.warn(`[ TAPPLET-BRIDGE ] chain ${chain.chainId} (${chain.name}) is not known to this frontend; hiding it`)
+      continue
+    }
+
+    if (!isOnNetworkSide(chain.chainId, network)) {
+      console.warn(`[ TAPPLET-BRIDGE ] chain ${chain.chainId} (${chain.name}) is not a ${network} chain; hiding it`)
       continue
     }
 

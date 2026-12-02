@@ -1,24 +1,38 @@
 import { ethers } from 'ethers'
-import { isOverDailyLimit } from '@/utils/parse-wxtm-token-amount'
+import { isWholeMicroUnit } from '@/utils/parse-wxtm-token-amount'
 import {
   OotleTokensUnwrappedService,
   TokensUnwrappedService,
   UserUnwrappedTransactionDTO,
 } from '@tari-project/wxtm-bridge-backend-api'
 import { wTARIAbi, wTARIBridgeAbi, wXTMAbi, wXTMBridgeAbi } from '@/contracts/abis'
-import { useConfig, useConnection, useReadContract, useSwitchChain, useWriteContract } from 'wagmi'
-import { getWalletClient } from 'wagmi/actions'
+import { type Config, useConfig, useConnection, useReadContract, useSwitchChain, useWriteContract } from 'wagmi'
+import { getPublicClient, getWalletClient } from 'wagmi/actions'
+import { parseEther, type ReplacementReason, TransactionReceiptNotFoundError } from 'viem'
 import i18next from 'i18next'
-import { refreshOotleRegistry, setLastOngoingBridgeTx } from '@/store/account'
-import { setBridgeError, setExceededDailyLimit } from '@/store/bridge'
+import {
+  confirmLocalBurn,
+  findLocalBurn,
+  hasUnconfirmedBurn,
+  refreshOotleRegistry,
+  removeLocalBurn,
+  saveUnconfirmedBurn,
+  setLastOngoingBridgeTx,
+  updateLocalBurn,
+} from '@/store/account'
+import type { OngoingUserTransaction } from '@/types/tapplet'
+import { setBridgeError, setExceededDailyLimit, setUnwrapTxHash, useBridgeStore } from '@/store/bridge'
 import useAppStore from '@/store/app'
 import {
   AssetConfig,
   amountAfterFee as getAmountAfterFee,
   getOotleUnwrapRefusal,
+  getSupportedChainIds,
 } from '@/utils/bridge-route'
 import { isOotleAddress } from '@/utils/ootle-address'
 import { EIP712_DOMAINS } from '@/config/bridge-addresses'
+import { KNOWN_EVM_CHAINS } from '@/utils/evm-chains'
+import { setIsModalOpen, setModalStep } from '@/store/modal'
 
 export const useBridgeToTari = (ethAddress: `0x${string}`, asset: AssetConfig) => {
   const { chainId, tokenAddress, bridgeAddress } = asset
@@ -26,6 +40,8 @@ export const useBridgeToTari = (ethAddress: `0x${string}`, asset: AssetConfig) =
   // the wTARI ABIs also decode wTARIBridge-only errors such as InvalidTargetTariAddress.
   const tokenAbi = asset.kind === 'ootle' ? wTARIAbi : wXTMAbi
   const bridgeAbi = asset.kind === 'ootle' ? wTARIBridgeAbi : wXTMBridgeAbi
+  // The token's errors too, so a revert inside the token (e.g. EIP3009_*, ERC20InsufficientBalance) decodes.
+  const writeAbi = [...bridgeAbi, ...tokenAbi.filter((item) => item.type === 'error')]
   const wagmiConfig = useConfig()
   const { chainId: connectedChainId } = useConnection()
   const { switchChainAsync } = useSwitchChain()
@@ -36,7 +52,7 @@ export const useBridgeToTari = (ethAddress: `0x${string}`, asset: AssetConfig) =
     args: [],
     chainId,
   })
-  const { mutateAsync: writeContract, isPending, isSuccess, isError, error } = useWriteContract()
+  const { mutateAsync: writeContract } = useWriteContract()
 
   const generateAuthorizationSignature = async (
     from: `0x${string}`,
@@ -101,8 +117,29 @@ export const useBridgeToTari = (ethAddress: `0x${string}`, asset: AssetConfig) =
       ? OotleTokensUnwrappedService.getOotleRemainingDailyLimit(chainId)
       : TokensUnwrappedService.getRemainingDailyLimit()
 
+  // true only once the burn is mined successfully; a submitted burn always leaves its hash in the store.
   const bridgeToTari = async (amount: string, ethAddress: `0x${string}`, tariAddress: string) => {
     const t = i18next.getFixedT(null, 'main')
+    setUnwrapTxHash('')
+    // set again below if this unwrap is over the limit; callers read it when this returns false
+    setExceededDailyLimit(false)
+
+    // one unconfirmed burn at a time: its record holds the only ongoing-transaction slot
+    if (hasUnconfirmedBurn()) {
+      console.error(`[ TAPPLET-BRIDGE ] An earlier unwrap is still unconfirmed`)
+      setBridgeError(t('bridge_blocked_by_unwrap'))
+      return false
+    }
+
+    const supportedChainIds = getSupportedChainIds(
+      useAppStore.getState().network,
+      useBridgeStore.getState().ootleAssets,
+    )
+    if (!supportedChainIds.includes(chainId)) {
+      console.error(`[ TAPPLET-BRIDGE ] Chain ${chainId} is not supported on this Tari network`)
+      setBridgeError(t('chain_not_supported', { chain: asset.chainName }))
+      return false
+    }
 
     if (asset.kind === 'ootle' && !isOotleAddress(tariAddress, useAppStore.getState().network)) {
       console.error(`[ TAPPLET-BRIDGE ] Invalid Ootle destination address`)
@@ -110,41 +147,54 @@ export const useBridgeToTari = (ethAddress: `0x${string}`, asset: AssetConfig) =
       return false
     }
 
-    // set again below if this unwrap is over the limit; callers read it when this returns false
-    setExceededDailyLimit(false)
+    // The bridge pays out whole micro units; the wTARI contract does not enforce this yet.
+    let value: bigint
     try {
-      const limitMicro = await getRemainingDailyLimit()
+      value = parseEther(amount)
+      if (!isWholeMicroUnit(value)) throw new Error('more than 6 decimals')
+    } catch (e) {
+      console.error(`[ TAPPLET-BRIDGE ] Invalid unwrap amount ${amount}: ${e}`)
+      setBridgeError(t('invalid_amount'))
+      return false
+    }
 
-      // Stop before the chain switch and signing; the daily-limit banner tells the user why.
-      if (isOverDailyLimit(amount, limitMicro)) {
-        console.warn(`[ TAPPLET-BRIDGE ] Daily limit exceeded. Limit: ${limitMicro} micro, Amount: ${amount}`)
-        setExceededDailyLimit(true)
+    // An unknown limit blocks too, with its own message: it is not "reached for the day".
+    let limitMicro: bigint
+    try {
+      limitMicro = BigInt(await getRemainingDailyLimit())
+    } catch (e) {
+      console.error(`[ TAPPLET-BRIDGE ] Could not read the remaining daily limit: ${e}`)
+      setBridgeError(t('daily_limit_check_failed'))
+      return false
+    }
+    // compared in wei, so a remaining limit of 0 (or under 1 token) still blocks
+    if (value > limitMicro * BigInt(10) ** BigInt(12)) {
+      console.warn(`[ TAPPLET-BRIDGE ] Daily limit exceeded. Limit: ${limitMicro} micro, Amount: ${amount}`)
+      setExceededDailyLimit(true)
+      return false
+    }
+
+    if (connectedChainId !== chainId) {
+      try {
+        await switchChainAsync({ chainId })
+      } catch (e) {
+        console.error(`[ TAPPLET-BRIDGE ] Wallet did not switch to chain ${chainId}: ${e}`)
+        setBridgeError(t('switch_chain_error', { chain: asset.chainName }))
         return false
       }
+    }
 
-      if (connectedChainId !== chainId) {
-        try {
-          await switchChainAsync({ chainId })
-        } catch (e) {
-          console.error(`[ TAPPLET-BRIDGE ] Wallet did not switch to chain ${chainId}: ${e}`)
-          setBridgeError(t('switch_chain_error', { chain: asset.chainName }))
-          return false
-        }
-      }
+    // validAfter 0: a client clock running ahead must not make the authorization revert.
+    const validBefore = BigInt(Math.floor(Date.now() / 1000) + 3600) // 1 hour
+    const authNonce = ethers.utils.hexlify(ethers.utils.randomBytes(32)) as `0x${string}`
 
-      const value = BigInt(ethers.utils.parseEther(amount).toString())
-
-      const now = Math.floor(Date.now() / 1000)
-      const validAfter = BigInt(now)
-      const validBefore = BigInt(now + 3600) // 1 hour
-
-      const authNonce = ethers.utils.hexlify(ethers.utils.randomBytes(32))
-
+    let txHash: `0x${string}`
+    try {
       const { v, r, s } = await generateAuthorizationSignature(
         ethAddress,
         bridgeAddress,
         value,
-        validAfter,
+        BigInt(0),
         validBefore,
         authNonce,
       )
@@ -161,64 +211,167 @@ export const useBridgeToTari = (ethAddress: `0x${string}`, asset: AssetConfig) =
       }
 
       console.debug(`[ TAPPLET-BRIDGE ] Processing bridge to Tari...`)
-
-      let txHash
-      try {
-        txHash = await writeContract({
-          address: bridgeAddress,
-          abi: bridgeAbi,
-          functionName: 'bridgeToTariWithAuthorization',
-          args: [
-            tariAddress,
-            value,
-            BigInt(validAfter),
-            BigInt(validBefore),
-            authNonce as `0x${string}`, // bytes32
-            v,
-            r as `0x${string}`,
-            s as `0x${string}`,
-          ],
-          chainId,
-        })
-      } catch (e) {
-        console.error(`[ TAPPLET-BRIDGE ] Error in bridge writeContract: ${e}`)
-        return false
-      }
-
-      // The burn is submitted; nothing below may report it as failed.
-      try {
-        console.debug(`[ TAPPLET-BRIDGE ] Bridge transaction executed with txHash: ${txHash}, amount: ${value}`)
-
-        // set ongoing to immediately display wrap modal
-        // An unwrap record, in the EVM token's 18-decimal units like the backend's unwrap rows.
-        setLastOngoingBridgeTx({
-          destinationAddress: tariAddress,
-          amount: value.toString(),
-          amountAfterFee: getAmountAfterFee(value, asset.unwrapFeeBps).toString(),
-          status: UserUnwrappedTransactionDTO.status.PENDING,
-          createdAt: new Date().toISOString(),
-          transactionHash: txHash ?? '',
-          blockTimestamp: '',
-          paymentId: '',
-          showModal: true,
-          type: 'unwrap',
-          ootleChainId: asset.kind === 'ootle' ? chainId : undefined,
-        })
-      } catch (e) {
-        console.error(`[ TAPPLET-BRIDGE ] Error recording the submitted unwrap: ${e}`)
-      }
-      return true
-    } catch (err) {
-      console.error(`[ TAPPLET-BRIDGE ] Error in bridge process: ${err}`)
+      txHash = await writeContract({
+        address: bridgeAddress,
+        abi: writeAbi,
+        functionName: 'bridgeToTariWithAuthorization',
+        args: [tariAddress, value, BigInt(0), validBefore, authNonce, v, r as `0x${string}`, s as `0x${string}`],
+        chainId,
+      })
+    } catch (e) {
+      console.error(`[ TAPPLET-BRIDGE ] Unwrap not submitted: ${e}`)
       return false
     }
+
+    // The burn is submitted: from here the UI shows its hash, keeps a pending record of it (tracked by hash
+    // like any ongoing unwrap, and saved so a reload still knows it) and never offers a retry.
+    setUnwrapTxHash(txHash)
+    // Bookkeeping only: an error here must not turn a submitted burn into a failure.
+    try {
+      // An unwrap record, in the EVM token's 18-decimal units like the backend's unwrap rows.
+      const burn: OngoingUserTransaction = {
+        destinationAddress: tariAddress,
+        amount: value.toString(),
+        amountAfterFee: asset.unwrapFeeBps === undefined ? '' : getAmountAfterFee(value, asset.unwrapFeeBps).toString(),
+        status: UserUnwrappedTransactionDTO.status.PENDING,
+        createdAt: new Date().toISOString(),
+        transactionHash: txHash,
+        blockTimestamp: '',
+        paymentId: '',
+        showModal: true,
+        type: 'unwrap',
+        ootleChainId: asset.kind === 'ootle' ? chainId : undefined,
+        unconfirmedBurnChainId: chainId,
+      }
+      setLastOngoingBridgeTx(burn)
+      saveUnconfirmedBurn(ethAddress, burn)
+    } catch (e) {
+      console.error(`[ TAPPLET-BRIDGE ] Error recording the submitted unwrap: ${e}`)
+    }
+
+    let settled
+    try {
+      settled = await settleBurn(wagmiConfig, ethAddress, chainId, txHash)
+    } catch (e) {
+      // Not a failure: the burn may still be mined. Its record stays, and the receipt is watched on.
+      console.error(`[ TAPPLET-BRIDGE ] Could not confirm unwrap ${txHash} yet: ${e}`)
+      setBridgeError(t('unwrap_unconfirmed', { chain: asset.chainName }))
+      watchBurn(wagmiConfig, ethAddress, chainId, txHash, asset.evmToken)
+      return false
+    }
+    if (settled.outcome === 'replaced') {
+      setBridgeError(t('unwrap_replaced', { chain: asset.chainName }))
+      return false
+    }
+    // a sped-up burn is shown under its new hash
+    setUnwrapTxHash(settled.hash)
+    if (settled.outcome === 'reverted') {
+      setBridgeError(t('unwrap_reverted', { token: asset.evmToken, chain: asset.chainName }))
+      return false
+    }
+    return true
   }
 
-  return {
-    bridgeToTari,
-    isPending,
-    isSuccess,
-    isError,
-    error,
+  return { bridgeToTari }
+}
+
+// Waits for a burn's receipt and applies the outcome to its record and saved copy: the one place a burn is
+// settled, for the unwrap in progress and for a burn watched after a timeout or a reload. Throws when no
+// receipt came within the timeout (viem's default unless given; 0 waits indefinitely).
+export async function settleBurn(
+  wagmiConfig: Config,
+  evmAddress: string,
+  chainId: number,
+  hash: `0x${string}`,
+  timeout?: number,
+): Promise<{ outcome: 'mined' | 'reverted' | 'replaced'; hash: `0x${string}` }> {
+  const client = getPublicClient(wagmiConfig, { chainId })
+  if (!client) throw new Error(`no client for chain ${chainId}`)
+  // viem's own wait: wagmi's throws on a revert, and only viem reports a replaced transaction.
+  let replacement: ReplacementReason | undefined
+  const receipt = await client.waitForTransactionReceipt({
+    hash,
+    timeout,
+    onReplaced: ({ reason }) => (replacement = reason),
+  })
+  const final = receipt.transactionHash
+
+  // A cancel or another transaction took the nonce: nothing was burned.
+  if (replacement === 'cancelled' || replacement === 'replaced') {
+    console.error(`[ TAPPLET-BRIDGE ] Unwrap ${hash} was ${replacement} by ${final}`)
+    removeLocalBurn(hash, final)
+    return { outcome: 'replaced', hash: final }
   }
+  if (replacement === 'repriced') updateLocalBurn(evmAddress, hash, { transactionHash: final })
+  if (receipt.status !== 'success') {
+    console.error(`[ TAPPLET-BRIDGE ] Unwrap ${final} reverted`)
+    removeLocalBurn(hash, final)
+    return { outcome: 'reverted', hash: final }
+  }
+  console.debug(`[ TAPPLET-BRIDGE ] Unwrap ${final} mined`)
+  confirmLocalBurn(final)
+  return { outcome: 'mined', hash: final }
+}
+
+const WATCH_ROUND_MS = 5 * 60_000
+
+// Keeps watching, in the background, a burn whose receipt has not come yet: in rounds, retried with backoff
+// on a timeout or an RPC error, until it settles or the record is gone (dismissed or listed). When the burn did
+// not happen the user is told, with its hash, in the failed modal.
+export function watchBurn(
+  wagmiConfig: Config,
+  evmAddress: string,
+  chainId: number,
+  hash: `0x${string}`,
+  token: string,
+  attempt = 0,
+) {
+  if (!findLocalBurn(hash)) return
+  const tell = (key: 'unwrap_reverted' | 'unwrap_replaced', shownHash: string) => {
+    setUnwrapTxHash(shownHash)
+    setBridgeError(i18next.getFixedT(null, 'main')(key, { token, chain: KNOWN_EVM_CHAINS[chainId]?.name ?? chainId }))
+    setModalStep(1)
+    setIsModalOpen(true)
+  }
+  const round = async () => {
+    const client = getPublicClient(wagmiConfig, { chainId })
+    if (!client) throw new Error(`no client for chain ${chainId}`)
+    if (findLocalBurn(hash)?.unconfirmedBurnNonce === undefined) {
+      try {
+        updateLocalBurn(evmAddress, hash, { unconfirmedBurnNonce: (await client.getTransaction({ hash })).nonce })
+      } catch {
+        // this RPC has not seen it (yet)
+      }
+    }
+    try {
+      return await settleBurn(wagmiConfig, evmAddress, chainId, hash, WATCH_ROUND_MS)
+    } catch (e) {
+      // After a reload viem cannot see a replacement: the burn's nonce mined without the burn means it was.
+      const nonce = findLocalBurn(hash)?.unconfirmedBurnNonce
+      const used =
+        nonce !== undefined &&
+        (await client.getTransactionCount({ address: evmAddress as `0x${string}`, blockTag: 'latest' })) > nonce
+      if (used) {
+        try {
+          await client.getTransactionReceipt({ hash })
+        } catch (err) {
+          if (err instanceof TransactionReceiptNotFoundError) {
+            removeLocalBurn(hash)
+            return { outcome: 'replaced', hash } as const
+          }
+        }
+      }
+      throw e
+    }
+  }
+  round()
+    .then(({ outcome, hash: settledHash }) => {
+      if (outcome === 'reverted') tell('unwrap_reverted', settledHash)
+      if (outcome === 'replaced') tell('unwrap_replaced', hash)
+    })
+    .catch((e) => {
+      const delay = Math.min(5_000 * 2 ** attempt, WATCH_ROUND_MS)
+      console.error(`[ TAPPLET-BRIDGE ] Unwrap ${hash} not settled yet, checking again in ${delay} ms: ${e}`)
+      setTimeout(() => watchBurn(wagmiConfig, evmAddress, chainId, hash, token, attempt + 1), delay)
+    })
 }

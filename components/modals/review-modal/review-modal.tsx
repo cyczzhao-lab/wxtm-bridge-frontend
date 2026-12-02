@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next'
 import { useConnection } from 'wagmi'
 import { useBridgeRoute } from '@/hooks/use-bridge-route'
 import { useBridgeStore } from '@/store/bridge'
+import { KNOWN_EVM_CHAINS } from '@/utils/evm-chains'
 
 export const ReviewModal = ({
   closeModalAction,
@@ -36,8 +37,6 @@ export const ReviewModal = ({
     route.asset.tariNetwork === 'Ootle' ? s.ootleColdAccountAddress : s.tariColdWalletAddress,
   )
   const [clicked, setClicked] = useState(false)
-  // '' while the fee is not known
-  const shown = (value: string) => (value ? parseFloat(value).toPrecision() : '—')
 
   const handleClick = useCallback(() => {
     if (clicked || !bridgeHandler) return
@@ -79,7 +78,7 @@ export const ReviewModal = ({
                 />
               </div>
               <div className="flex items-center font-semibold text-3xl">
-                {parseFloat(amount).toPrecision()}
+                {amount}
                 <div className="text-gray-500 text-xs font-medium ml-1">{fromToken}</div>
               </div>
             </div>
@@ -126,8 +125,9 @@ export const ReviewModal = ({
               {'Destination address'} <span>({toNetwork.name})</span>
             </div>
 
-            <div className="text-sm">
-              {destAddress === tariWalletAddress ? truncateAddress(tariWalletAddress!, 15) : ethAddress}
+            {/* in full: the user must be able to check every character of where the funds go */}
+            <div className="text-sm break-all">
+              {destAddress === tariWalletAddress ? tariWalletAddress : ethAddress}
             </div>
           </div>
 
@@ -148,10 +148,17 @@ export const ReviewModal = ({
           <div className="py-[0.5px] w-full bg-gray-300 my-2"></div>
 
           <div className="font-medium">
+            <div className="text-xs text-gray-500">{t('evm_chain')}</div>
+            <div className="text-sm">{KNOWN_EVM_CHAINS[route.asset.chainId]?.name}</div>
+          </div>
+
+          <div className="py-[0.5px] w-full bg-gray-300 my-2"></div>
+
+          <div className="font-medium">
             <div className="text-xs text-gray-500">You will receive</div>
 
             <div className="text-sm">
-              {shown(amountAfterFee)} {toToken}
+              {feePercentage === undefined ? t('fee_unknown') : `${amountAfterFee} ${toToken}`}
             </div>
           </div>
 
@@ -162,13 +169,13 @@ export const ReviewModal = ({
               <div className="text-xs text-gray-500">Network fee</div>
 
               <div className="text-sm">
-                {shown(feeAmount)} {fromToken}
+                {feePercentage === undefined ? t('fee_unknown') : `${feeAmount} ${fromToken}`}
               </div>
             </div>
 
-            <div className="text-gray-500 text-[10px] text-right self-end">
-              Fees {feePercentage?.toPrecision() ?? '—'}%
-            </div>
+            {feePercentage !== undefined && (
+              <div className="text-gray-500 text-[10px] text-right self-end">Fees {feePercentage.toPrecision()}%</div>
+            )}
           </div>
 
           <div className="py-[0.5px] w-full bg-gray-300 my-2"></div>

@@ -100,5 +100,20 @@
   "wrap_send_failed": "Tari Universe rejected the deposit request, so your XTM was not sent. Please try again.",
   "official_bridge_deposit_address": "Official bridge deposit address",
   "deposit_address_unverified": "Wrapping is paused: the bridge deposit address could not be verified against the address built into this version. Nothing was sent.",
-  "unwrap_domain_unverified": "The token's signing details on {{chain}} could not be verified, so nothing was signed or burned."
+  "unwrap_domain_unverified": "The token's signing details on {{chain}} could not be verified, so nothing was signed or burned.",
+  "chain_not_supported": "{{chain}} is not supported on this Tari network. Nothing was burned.",
+  "invalid_amount": "Enter an amount with at most 6 decimal places. Nothing was burned.",
+  "unwrap_submitted": "Unwrap submitted",
+  "unwrap_submitted_message": "Waiting for {{chain}} to confirm your transaction:",
+  "unwrap_unconfirmed": "Your unwrap transaction was submitted, but {{chain}} has not confirmed it yet. Check its status in the explorer using the transaction hash below.",
+  "unwrap_replaced": "Your unwrap transaction was cancelled or replaced in your wallet before {{chain}} confirmed it, so nothing was burned. Its hash is below.",
+  "unwrap_reverted": "Your unwrap transaction was reverted on {{chain}}, so your {{token}} was not burned.",
+  "transaction_hash": "Transaction hash",
+  "evm_chain": "EVM chain",
+  "daily_limit_check_failed": "We could not check the daily unwrap limit, so nothing was burned. Please try again shortly.",
+  "bridge_blocked_by_unwrap": "Your earlier unwrap is still waiting for confirmation. New bridges are paused until it is confirmed or you dismiss it.",
+  "earlier_unwrap_pending": "Your earlier unwrap is still waiting for confirmation, so new bridges are paused. Check its status in the explorer, and dismiss it only once it is no longer pending:",
+  "earlier_unwrap_dismiss": "Dismiss",
+  "fee_unknown": "Unknown: the bridge fee could not be loaded",
+  "pending_subtext_fee_unknown": "You'll receive your {{toToken}}, less the bridge fee, in no more than {{bridgingTime}}. Funds are automatically transferred {{direction}} your linked Tari Universe wallet. You don't need to do anything else."
 }

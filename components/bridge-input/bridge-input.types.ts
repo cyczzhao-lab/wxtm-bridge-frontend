@@ -6,6 +6,7 @@ export type BridgeFormValues = {
 
 export type BridgeInputProps = {
   route: BridgeRoute
-  availableBalance: number
-  remainingDailyLimit?: number
+  // micro units
+  availableBalance: bigint
+  remainingDailyLimit?: bigint
 }

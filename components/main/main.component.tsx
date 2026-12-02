@@ -7,7 +7,10 @@ import { useTranslation } from 'react-i18next'
 import { TransactionHistory } from '../history/history.component'
 import { BridgeForm } from '../bridge-form/bridge-form.component'
 import { HomeText } from './home-text'
-import { useTariAccountStore } from '@/store/account'
+import { removeLocalBurn, selectUnconfirmedBurn, useTariAccountStore } from '@/store/account'
+import { getExplorerUrl } from '@/utils/bridge-route'
+import { buildEtherscanLink } from '@/utils/tariNetwork'
+import { openExternalLink } from '@/utils/universe'
 
 import { useBridgeStatus } from '@/hooks/use-bridge-status'
 import { useBridgeStore } from '@/store/bridge'
@@ -25,6 +28,8 @@ export const MainComponent = ({ remainingDailyLimit }: MainComponentProps) => {
   const ootleWrapInFlight = useBridgeStore((s) => s.ootleWrapInFlightId !== '')
   const depositAddressUnverified = useBridgeStore((s) => s.depositAddressUnverified)
   const { route } = useBridgeRoute()
+  const burn = useTariAccountStore(selectUnconfirmedBurn)
+  const unconfirmedBurn = burn?.type === 'unwrap' ? burn : undefined
 
   const notices: string[] = []
   if (ootleUnavailable) notices.push(t('ootle_unavailable'))
@@ -63,6 +68,36 @@ export const MainComponent = ({ remainingDailyLimit }: MainComponentProps) => {
               We cannot process your transaction because{' '}
               <span className="font-medium">the transaction limit has been reached for the day.</span> Please try again
               tomorrow.
+            </div>
+          </div>
+        </div>
+      )}
+      {unconfirmedBurn && (
+        <div className="flex items-center justify-center w-[clamp(480px,50vw,800px)] mt-2">
+          <div className="p-3 rounded-2xl bg-white/25 backdrop-blur-sm shadow-lg">
+            <div className="font-light text-[14px] text-center text-pretty">
+              {t('earlier_unwrap_pending')}{' '}
+              <a
+                onClick={(e) =>
+                  openExternalLink(
+                    buildEtherscanLink(
+                      unconfirmedBurn.transactionHash,
+                      getExplorerUrl(unconfirmedBurn.unconfirmedBurnChainId!),
+                    ),
+                    e,
+                  )
+                }
+                className="underline cursor-pointer break-all"
+              >
+                {unconfirmedBurn.transactionHash}
+              </a>{' '}
+              <button
+                type="button"
+                className="underline cursor-pointer font-medium"
+                onClick={() => removeLocalBurn(unconfirmedBurn.transactionHash)}
+              >
+                {t('earlier_unwrap_dismiss')}
+              </button>
             </div>
           </div>
         </div>

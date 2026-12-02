@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { utils } from 'ethers'
 
 import { BridgeFees } from './use-bridge-fees.types'
+import { formatTokenAmount } from '@/utils/parse-wxtm-token-amount'
 
 export const useBridgeFees = (
   tokenAmount: string,
@@ -31,8 +32,8 @@ export const useBridgeFees = (
       const amountAfterFeeBN = amount.sub(feeAmountBN)
 
       return {
-        feeAmount: utils.formatUnits(feeAmountBN, tokenDecimals).toString(),
-        amountAfterFee: utils.formatUnits(amountAfterFeeBN, tokenDecimals).toString(),
+        feeAmount: formatTokenAmount(feeAmountBN.toBigInt(), tokenDecimals),
+        amountAfterFee: formatTokenAmount(amountAfterFeeBN.toBigInt(), tokenDecimals),
         feePercentage: feeBps / 100,
         isOverHighBridgeThreshold,
       }

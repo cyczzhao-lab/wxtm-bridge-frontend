@@ -43,7 +43,7 @@ vi.mock('@tari-project/wxtm-bridge-backend-api', async (importOriginal) => ({
   },
 }))
 
-const { UserTransactionDTO } = await import('@tari-project/wxtm-bridge-backend-api')
+const { UserTransactionDTO, UserUnwrappedTransactionDTO } = await import('@tari-project/wxtm-bridge-backend-api')
 const { useBridgeStore } = await import('@/store/bridge')
 const { useTariAccountStore } = await import('@/store/account')
 const { setSigner } = await import('@/store/signer')
@@ -185,5 +185,57 @@ describe('useBridgeToEthereum pinned deposit address (SEC-27)', () => {
     expect(signer.sendOneSided.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.updateToTokensSent.mock.invocationCallOrder[0],
     )
+  })
+})
+
+describe('useBridgeToEthereum getBridgeTxParams unwrap fee', () => {
+  const PARAMS = { coldWalletAddress: 'cold-wallet', wrapTokenFeePercentageBps: 30 }
+
+  beforeEach(() => {
+    useBridgeStore.setState({ unwrapTokenFeePercentageBps: undefined })
+  })
+
+  it('stores the unwrap fee when the backend reports it', async () => {
+    mocks.getWrapTokenParams.mockResolvedValue({ ...PARAMS, unwrapTokenFeePercentageBps: 40 })
+    await useBridgeToEthereum().getBridgeTxParams()
+    expect(useBridgeStore.getState()).toMatchObject({ wrapTokenFeePercentageBps: 30, unwrapTokenFeePercentageBps: 40 })
+  })
+
+  it.each([
+    ['absent', PARAMS],
+    ['not a basis-point figure', { ...PARAMS, unwrapTokenFeePercentageBps: '40' }],
+  ])('leaves the unwrap fee unknown when it is %s', async (_, params) => {
+    mocks.getWrapTokenParams.mockResolvedValue(params)
+    await useBridgeToEthereum().getBridgeTxParams()
+    expect(useBridgeStore.getState().unwrapTokenFeePercentageBps).toBeUndefined()
+  })
+})
+
+describe('useBridgeToEthereum while an earlier burn is unconfirmed (SEC-28)', () => {
+  it('starts no wrap and keeps the burn record', async () => {
+    vi.clearAllMocks()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    setSigner({ getOngoingBridgeTx: vi.fn() } as unknown as TariL1Signer)
+    const burn = {
+      type: 'unwrap' as const,
+      paymentId: '',
+      amount: '1000000000000000000',
+      amountAfterFee: '',
+      createdAt: '2026-12-01T10:00:00.000Z',
+      transactionHash: '0xearlier',
+      blockTimestamp: '',
+      status: UserUnwrappedTransactionDTO.status.PENDING,
+      destinationAddress: 'tari-me',
+      unconfirmedBurnChainId: 11155111,
+    }
+    useTariAccountStore.setState({ tariAccount: { account_id: 0, address: 'tari-address' }, ongoingBridgeTx: burn })
+    // the deposit address is verified, so only the burn holds the wrap back
+    useBridgeStore.setState({ bridgeError: '', tariColdWalletAddress: 'cold-wallet' })
+
+    await useBridgeToEthereum().bridgeToEthereum({ amount: '10', ethAddress: '0x1', amountAfterFee: '9' })
+
+    expect(mocks.createWrapTokenTransaction).not.toHaveBeenCalled()
+    expect(useBridgeStore.getState().bridgeError).toBe('bridge_blocked_by_unwrap')
+    expect(useTariAccountStore.getState().ongoingBridgeTx).toEqual(burn)
   })
 })

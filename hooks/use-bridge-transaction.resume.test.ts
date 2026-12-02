@@ -164,6 +164,114 @@ describe('wXTM history keyed by reference (SEC-20)', () => {
     mocks.evm.address = undefined
   })
 
+  describe('with no backend rows yet (SEC-28)', () => {
+    const burn = {
+      type: 'unwrap' as const,
+      paymentId: '',
+      amount: '1000000000000000000',
+      amountAfterFee: '',
+      createdAt: '2026-11-10T10:00:00.000Z',
+      transactionHash: '0xburn',
+      blockTimestamp: '',
+      destinationAddress: 'tari-me',
+    }
+
+    beforeEach(() => {
+      mocks.wraps.mockResolvedValue({ transactions: [], total: 0 })
+    })
+
+    it('keeps a pending burn submitted here, which the backend has not indexed yet', async () => {
+      useTariAccountStore.setState({ ongoingBridgeTx: { ...burn, status: UserUnwrappedTransactionDTO.status.PENDING } })
+      await useBridgeTransaction().getUserBackendBridgeTxs()
+      expect(useTariAccountStore.getState().ongoingBridgeTx).toMatchObject({ transactionHash: '0xburn' })
+    })
+
+    it('still clears any other record', async () => {
+      useTariAccountStore.setState({ ongoingBridgeTx: { ...burn, status: UserUnwrappedTransactionDTO.status.ERROR } })
+      await useBridgeTransaction().getUserBackendBridgeTxs()
+      expect(useTariAccountStore.getState().ongoingBridgeTx).toBeUndefined()
+    })
+  })
+
+  describe('while a burn submitted here is unconfirmed (SEC-28)', () => {
+    const burn = {
+      type: 'unwrap' as const,
+      paymentId: '',
+      amount: '1000000000000000000',
+      amountAfterFee: '',
+      createdAt: '2026-11-10T09:00:00.000Z',
+      transactionHash: '0xBURN',
+      blockTimestamp: '',
+      destinationAddress: 'tari-me',
+      status: UserUnwrappedTransactionDTO.status.PENDING,
+      unconfirmedBurnChainId: baseSepolia.id,
+    }
+
+    it('keeps the burn record when an older Universe wrap finishes', async () => {
+      mocks.wraps.mockResolvedValue({ transactions: [listed(UserTransactionDTO.status.SUCCESS)], total: 1 })
+      useTariAccountStore.setState({ ongoingBridgeTx: burn, lastOngoingPaymentIdFromTU: PAYMENT_ID })
+      await useBridgeTransaction().getUserBackendBridgeTxs()
+      expect(useTariAccountStore.getState().ongoingBridgeTx).toEqual(burn)
+    })
+
+    it('keeps the burn record when another transaction is pending', async () => {
+      mocks.wraps.mockResolvedValue({ transactions: [listed(UserTransactionDTO.status.PENDING)], total: 1 })
+      useTariAccountStore.setState({ ongoingBridgeTx: burn, lastOngoingPaymentIdFromTU: '' })
+      await useBridgeTransaction().getUserBackendBridgeTxs()
+      expect(useTariAccountStore.getState().ongoingBridgeTx).toEqual(burn)
+    })
+
+    it("shows the burn's finished row even while another row is pending", async () => {
+      mocks.wraps.mockResolvedValue({ transactions: [listed(UserTransactionDTO.status.PENDING)], total: 1 })
+      mocks.unwraps.mockResolvedValue({
+        transactions: [
+          {
+            reference: 'ref-burn',
+            destinationAddress: 'tari-me',
+            amount: '1000000000000000000',
+            amountAfterFee: '996000000000000000',
+            feeAmount: '4000000000000000',
+            createdAt: '2026-11-10T09:30:00.000Z',
+            transactionHash: '0xburn',
+            blockTimestamp: '2026-11-10T09:00:00.000Z',
+            status: UserUnwrappedTransactionDTO.status.SUCCESS,
+          },
+        ],
+        total: 1,
+      })
+      useTariAccountStore.setState({ ongoingBridgeTx: burn, lastOngoingPaymentIdFromTU: '' })
+      await useBridgeTransaction().getUserBackendBridgeTxs()
+      const ongoing = useTariAccountStore.getState().ongoingBridgeTx
+      expect(ongoing).toMatchObject({ transactionHash: '0xburn', status: 'SUCCESS', showModal: true })
+      expect(ongoing).not.toHaveProperty('unconfirmedBurnChainId')
+    })
+
+    it("takes the burn's own row, whatever its createdAt", async () => {
+      mocks.wraps.mockResolvedValue({ transactions: [], total: 0 })
+      mocks.unwraps.mockResolvedValue({
+        transactions: [
+          {
+            reference: 'ref-burn',
+            destinationAddress: 'tari-me',
+            amount: '1000000000000000000',
+            amountAfterFee: '996000000000000000',
+            feeAmount: '4000000000000000',
+            // earlier than the local record: the backend's clock is behind
+            createdAt: '2026-11-10T08:00:00.000Z',
+            transactionHash: '0xburn',
+            blockTimestamp: '2026-11-10T08:00:00.000Z',
+            status: UserUnwrappedTransactionDTO.status.PENDING,
+          },
+        ],
+        total: 1,
+      })
+      useTariAccountStore.setState({ ongoingBridgeTx: burn, lastOngoingPaymentIdFromTU: '' })
+      await useBridgeTransaction().getUserBackendBridgeTxs()
+      expect(useTariAccountStore.getState().ongoingBridgeTx).toMatchObject({ transactionHash: '0xburn' })
+      expect(useTariAccountStore.getState().ongoingBridgeTx).not.toHaveProperty('unconfirmedBurnChainId')
+    })
+  })
+
   it('reads the wrap list of a backend from before paging in one call', async () => {
     // No reference and no total: an older backend.
     const { reference, ...old } = listed(UserTransactionDTO.status.SUCCESS)
