@@ -1,4 +1,5 @@
 import { RistrettoPoint } from '@noble/curves/ed25519'
+import { bech32m } from 'bech32'
 // The helper module only: the package root also pulls in its node clients.
 import { decodeOotleAddress } from '@tari-project/ootle-ts-bindings/dist/helpers/ootleAddress'
 
@@ -44,4 +45,14 @@ export function isOotleAddress(address: string, network: string | undefined): bo
   } catch {
     return false
   }
+}
+
+// Both full Ootle addresses on the network with the same decoded prefix and bytes.
+export function isSameOotleAddress(a: string, b: string, network: string | undefined): boolean {
+  if (!isOotleAddress(a, network) || !isOotleAddress(b, network)) return false
+  const decode = (address: string) => {
+    const { prefix, words } = bech32m.decode(address.toLowerCase(), 1023)
+    return `${prefix}:${bech32m.fromWords(words).join()}`
+  }
+  return decode(a) === decode(b)
 }

@@ -6,9 +6,10 @@ import { BridgeTxDetails } from '@/clients/tari-l1-signer'
 import { getOotleAccount, getOotleBalance, OotleAccount, OotleSignerError } from '@/clients/tari-ootle-signer'
 import { OotleWrapTokenService } from '@tari-project/wxtm-bridge-backend-api'
 import { AssetConfig, getOotleAssets } from '@/utils/bridge-route'
-import { setOotleConfig, setOotleUnavailable } from './bridge'
+import { setDepositAddressUnverified, setOotleConfig, setOotleUnavailable } from './bridge'
 import useAppStore from './app'
-import { isOotleAddress, isOotleParamsForNetwork } from '@/utils/ootle-address'
+import { isOotleAddress, isOotleParamsForNetwork, isSameOotleAddress } from '@/utils/ootle-address'
+import { OOTLE_COLD_ACCOUNT_ADDRESSES } from '@/config/bridge-addresses'
 import { keyedByReference } from '@/utils/ootle-wrap-reference'
 
 interface TariL1WalletStoreState {
@@ -146,7 +147,8 @@ export const refreshOotleBalance = async () => {
 }
 
 // The chain registry's Ootle assets for Universe's current network: [] when the params are for another
-// network or carry an invalid cold account, undefined when they can't be fetched.
+// network or carry an invalid cold account, undefined when they can't be fetched. coldAccountAddress is
+// the pinned address, or '' (wraps blocked, unwraps still offered) when the params' one doesn't match it.
 async function fetchOotleRegistry(): Promise<
   { assets: AssetConfig[]; coldAccountAddress: string; depositsReady: boolean } | undefined
 > {
@@ -164,9 +166,12 @@ async function fetchOotleRegistry(): Promise<
     )
     return { assets: [], coldAccountAddress: '', depositsReady: false }
   }
+  const pinned = OOTLE_COLD_ACCOUNT_ADDRESSES[network.toLowerCase()]
+  const verified = !!pinned && isSameOotleAddress(pinned, params.coldAccountAddress, network)
+  setDepositAddressUnverified('Ootle', !verified)
   return {
     assets: getOotleAssets(params),
-    coldAccountAddress: params.coldAccountAddress,
+    coldAccountAddress: verified ? pinned : '',
     // older backends omit it; create's 503 is the authority either way
     depositsReady: params.depositAddressReady !== false,
   }

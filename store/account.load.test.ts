@@ -3,7 +3,12 @@ import { baseSepolia } from 'viem/chains'
 import { bech32m } from 'bech32'
 import { GetOotleWrapTokenParamsRespDTO, OotlePublicEvmChainDTO } from '@tari-project/wxtm-bridge-backend-api'
 
-const mocks = vi.hoisted(() => ({ getParams: vi.fn(), getOotleAccount: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  getParams: vi.fn(),
+  getOotleAccount: vi.fn(),
+  sendErrorMessage: vi.fn(),
+  pins: {} as Record<string, string>,
+}))
 const BASE_SEPOLIA = baseSepolia.id
 const WTARI = '0x1111111111111111111111111111111111111111'
 const WTARI_BRIDGE = '0x2222222222222222222222222222222222222222'
@@ -18,6 +23,9 @@ vi.mock('@/contracts/deployments', async (importOriginal) => {
     }),
   }
 })
+// test-local pinned cold accounts, filled in beforeEach
+vi.mock('@/config/bridge-addresses', () => ({ OOTLE_COLD_ACCOUNT_ADDRESSES: mocks.pins }))
+vi.mock('@/utils/universe', () => ({ sendErrorMessage: mocks.sendErrorMessage }))
 vi.mock('@tari-project/wxtm-bridge-backend-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tari-project/wxtm-bridge-backend-api')>()),
   OotleWrapTokenService: { getOotleWrapTokenParams: mocks.getParams },
@@ -41,6 +49,7 @@ const BAD_KEY = address('ff'.repeat(64))
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
   useAppStore.setState({ network: 'esmeralda' })
+  mocks.pins.esmeralda = VALID
   useTariAccountStore.setState({ ootleAccount: undefined })
   useBridgeStore.setState({ ootleAssets: [], ootleColdAccountAddress: '' })
   mocks.getParams.mockResolvedValue({

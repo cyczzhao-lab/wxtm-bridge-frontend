@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isOverDailyLimit } from './parse-wxtm-token-amount'
+import { isOverDailyLimit, normalizeWxtmTokenAmount } from './parse-wxtm-token-amount'
 
 describe('isOverDailyLimit', () => {
   it('blocks any amount once the limit is used up', () => {
@@ -14,5 +14,20 @@ describe('isOverDailyLimit', () => {
     expect(isOverDailyLimit('1000.000001', '1000000000')).toBe(true)
     expect(isOverDailyLimit('1000', '1000000000')).toBe(false)
     expect(isOverDailyLimit('999.5', '1000000000')).toBe(false)
+  })
+})
+
+describe('normalizeWxtmTokenAmount', () => {
+  it.each([
+    ['1000', '1000'],
+    ['1000.', '1000'],
+    ['1000.50', '1000.5'],
+    ['1,000.000001', '1000.000001'],
+  ])('sends %s as %s', (amount, expected) => {
+    expect(normalizeWxtmTokenAmount(amount)).toBe(expected)
+  })
+
+  it('rejects more than 6 decimals', () => {
+    expect(() => normalizeWxtmTokenAmount('1.0000001')).toThrow()
   })
 })

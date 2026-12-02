@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { Network } from '@/components/network-box'
 import type { AssetConfig } from '@/utils/bridge-route'
+import { sendErrorMessage } from '@/utils/universe'
 
 // asset matches AssetConfig['kind'], so wXTM and wTARI on the same chain stay distinct.
 export type EvmNetworkOption = { kind: 'evm'; chainId: number; asset: 'wxtm' | 'ootle' }
@@ -11,11 +12,15 @@ interface BridgeConfigStoreState {
   toNetwork: Network
   wrapTokenFeePercentageBps: number
   unwrapTokenFeePercentageBps: number
+  // The pinned cold-wallet address once the params' address matched it; '' blocks wXTM wraps.
   tariColdWalletAddress: string
+  // The params' deposit address did not match the pinned one, or the network has none pinned.
+  depositAddressUnverified: Record<AssetConfig['tariNetwork'], boolean>
   unwrapFailed: boolean
   unwrapSuccess: boolean
   exceededDailyLimit: boolean
   ootleAssets: AssetConfig[]
+  // The pinned cold-account address once the params' address matched it; '' blocks wTARI wraps.
   ootleColdAccountAddress: string
   // params.depositAddressReady: false while the backend is not accepting Ootle deposits (create answers 503).
   ootleDepositsReady: boolean
@@ -37,6 +42,7 @@ const initialState: BridgeConfigStoreState = {
   wrapTokenFeePercentageBps: 50, // 0.5% fee
   unwrapTokenFeePercentageBps: 50, // 0.5% fee
   tariColdWalletAddress: '',
+  depositAddressUnverified: { Tari: false, Ootle: false },
   // Placeholders until the route hook resolves them by option against the current networks.
   fromNetwork: { name: 'Tari', icon: '/icons/tari.png', token: 'XTM', option: 'Tari' },
   toNetwork: {
@@ -76,6 +82,16 @@ export const setTariColdWalletAddress = (address: string) =>
   useBridgeStore.setState({
     tariColdWalletAddress: address,
   })
+
+// Reports to Universe once each time a network's deposit address becomes unverified.
+export const setDepositAddressUnverified = (network: AssetConfig['tariNetwork'], unverified: boolean) => {
+  const current = useBridgeStore.getState().depositAddressUnverified
+  if (unverified && !current[network]) {
+    console.error(`[ TAPPLET-BRIDGE ] The ${network} deposit address does not match the pinned one; wraps blocked`)
+    sendErrorMessage(`Bridge ${network} deposit address does not match the address pinned in this release`)
+  }
+  useBridgeStore.setState({ depositAddressUnverified: { ...current, [network]: unverified } })
+}
 
 export const setNetworks = (fromNetwork: Network, toNetwork: Network) =>
   useBridgeStore.setState({ fromNetwork, toNetwork })

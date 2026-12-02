@@ -1,6 +1,7 @@
 'use client'
 import React, { useCallback, useEffect, useEffectEvent, useState } from 'react'
 import { FormProvider, useForm, useWatch } from 'react-hook-form'
+import { useQuery } from '@tanstack/react-query'
 import { useConnection } from 'wagmi'
 import './i18initializer'
 
@@ -24,6 +25,7 @@ import { useBridgeRoute } from '@/hooks/use-bridge-route'
 import { useBridgeOotleToEvm } from '@/hooks/use-bridge-ootle-to-evm'
 import { useOotleRegistryRefresh } from '@/hooks/use-ootle-registry-refresh'
 import { errorSummary } from '@/utils/error-summary'
+import useAppStore from '@/store/app'
 
 const REFETCH_LIMIT_INTERVAL = 30 * 1000 // 30 sec
 
@@ -35,8 +37,7 @@ export default function Home() {
   const ootleAccount = useTariAccountStore((s) => s.ootleAccount)
   const ootleWrapToResume = useTariAccountStore((s) => s.ootleWrapToResume)
   const ongoingBridgeTx = useTariAccountStore((s) => s.ongoingBridgeTx)
-  const tariColdWalletAddress = useBridgeStore((s) => s.tariColdWalletAddress)
-  const wrapTokenFeePercentageBps = useBridgeStore((s) => s.wrapTokenFeePercentageBps)
+  const network = useAppStore((s) => s.network)
   const isUnwrappingFailed = useBridgeStore((s) => s.unwrapFailed)
   const unwrapSuccess = useBridgeStore((s) => s.unwrapSuccess)
   const bridgeError = useBridgeStore((s) => s.bridgeError)
@@ -57,7 +58,6 @@ export default function Home() {
   const { control, resetField } = methods
   const amount = useWatch({ control, name: 'amount' })
 
-  const [hasFetchedParams, setHasFetchedParams] = useState(false)
   const [remainingDailyLimit, setRemainingDailyLimit] = useState<number | undefined>(undefined)
 
   // Prevent main modal from showing when transaction details modal is active
@@ -83,30 +83,21 @@ export default function Home() {
 
   const onNetworkChange = useEffectEvent(() => setRemainingDailyLimit(undefined))
   const onOotleAccountReady = useEffectEvent(() => fetchUserTransactions())
-  const onFetchedParams = useEffectEvent((hasFetched: boolean) => setHasFetchedParams(hasFetched))
+  const onAppConfigReady = useEffectEvent(() => fetchUserTransactions())
 
+  // Needs the network (for the pinned address) and the backend URL, both set by the app config.
+  // Retried with react-query's default backoff until the params load; wraps stay blocked until then.
+  useQuery({
+    queryKey: ['wrap-token-params', network],
+    queryFn: getBridgeTxParams,
+    enabled: network !== '',
+    retry: true,
+  })
+
+  // The first history load, once the app config has set the backend URL.
   useEffect(() => {
-    if (!tariAccount || hasFetchedParams) return
-    const fetchBridgeTxParams = async () => {
-      try {
-        await getBridgeTxParams()
-        setHasFetchedParams(true)
-      } catch (error) {
-        console.error('[ TAPPLET-BRIDGE ] Failed to get bridge transaction params:', error)
-      }
-    }
-
-    fetchBridgeTxParams().then(
-      async () => await fetchUserTransactions(), //initial
-    )
-  }, [fetchUserTransactions, getBridgeTxParams, hasFetchedParams, tariAccount])
-
-  useEffect(() => {
-    const hasFetched = Boolean(!!tariColdWalletAddress?.length || !!wrapTokenFeePercentageBps)
-    // shortcut: eslint-plugin-react-hooks 7.1 flags setState via useEffectEvent; derive this state when page.tsx is refactored
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    onFetchedParams(hasFetched)
-  }, [tariColdWalletAddress?.length, wrapTokenFeePercentageBps])
+    if (network) onAppConfigReady()
+  }, [network])
 
   useEffect(() => {
     // Poll every 5 min

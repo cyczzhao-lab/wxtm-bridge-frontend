@@ -18,6 +18,7 @@ import {
   getOotleUnwrapRefusal,
 } from '@/utils/bridge-route'
 import { isOotleAddress } from '@/utils/ootle-address'
+import { EIP712_DOMAINS } from '@/config/bridge-addresses'
 
 export const useBridgeToTari = (ethAddress: `0x${string}`, asset: AssetConfig) => {
   const { chainId, tokenAddress, bridgeAddress } = asset
@@ -50,6 +51,12 @@ export const useBridgeToTari = (ethAddress: `0x${string}`, asset: AssetConfig) =
     if (!domainData) {
       console.error(`[ TAPPLET-BRIDGE ] Domain data not available`)
       throw new Error('Domain data not available')
+    }
+    // The RPC is backend-supplied; never sign for a domain other than the token's.
+    const expected = EIP712_DOMAINS[asset.kind]
+    if (domainData[1] !== expected.name || domainData[2] !== expected.version) {
+      console.error(`[ TAPPLET-BRIDGE ] Unexpected EIP-712 domain ${domainData[1]} ${domainData[2]}`)
+      throw new Error('Unexpected EIP-712 domain')
     }
 
     const domain = {

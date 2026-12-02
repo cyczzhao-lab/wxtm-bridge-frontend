@@ -49,15 +49,25 @@ function isRistrettoPoint(bytes: number[]): boolean {
   }
 }
 
+// Network and features, then the key(s), each base58-encoded on its own.
+function addressBytes(address: string): number[] | undefined {
+  const parts = [address.slice(0, 1), address.slice(1, 2), address.slice(2)].map(decodeBase58)
+  return parts.some((part) => !part) ? undefined : parts.flatMap((part) => part!)
+}
+
+// Both valid Tari addresses with the same decoded bytes.
+export function isSameTariAddress(a: string, b: string): boolean {
+  return isTariAddress(a) && isTariAddress(b) && addressBytes(a)!.join() === addressBytes(b)!.join()
+}
+
 // A base58 Tari address (the form Universe's getAccount returns): known network and features, valid
 // checksum and public keys, and the payment-id feature only on a dual address that carries a payment id.
 export function isTariAddress(address: unknown): boolean {
   if (typeof address !== 'string' || address.length < MIN_BASE58_LENGTH || address.length > MAX_BASE58_LENGTH) {
     return false
   }
-  const parts = [address.slice(0, 1), address.slice(1, 2), address.slice(2)].map(decodeBase58)
-  if (parts.some((part) => !part)) return false
-  const bytes = parts.flatMap((part) => part!)
+  const bytes = addressBytes(address)
+  if (!bytes) return false
   const isSingle = bytes.length === SINGLE_SIZE
   if (!isSingle && (bytes.length < DUAL_SIZE || bytes.length > DUAL_SIZE + MAX_PAYMENT_ID_SIZE)) return false
   const [network, features] = bytes

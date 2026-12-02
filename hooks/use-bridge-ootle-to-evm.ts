@@ -239,6 +239,12 @@ export const useBridgeOotleToEvm = () => {
       return
     }
 
+    // Only set once the params' cold account matched the pinned one.
+    if (!coldAccountAddress) {
+      setBridgeError(t('deposit_address_unverified'))
+      return
+    }
+
     // The backend is not taking Ootle deposits (cold account not attested); create would answer 503.
     if (!useBridgeStore.getState().ootleDepositsReady) {
       setBridgeError(t('ootle_deposits_unavailable'))

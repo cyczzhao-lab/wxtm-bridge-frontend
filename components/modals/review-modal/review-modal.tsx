@@ -9,6 +9,7 @@ import { truncateAddress } from '@/utils/truncate'
 import { useTranslation } from 'react-i18next'
 import { useConnection } from 'wagmi'
 import { useBridgeRoute } from '@/hooks/use-bridge-route'
+import { useBridgeStore } from '@/store/bridge'
 
 export const ReviewModal = ({
   closeModalAction,
@@ -29,6 +30,10 @@ export const ReviewModal = ({
     tariWalletAddress!,
     handleBridgeToEthereum,
     handleBridgeToTari,
+  )
+  // The pinned address the deposit goes to, shown in full so it can be checked against Universe's prompt.
+  const depositAddress = useBridgeStore((s) =>
+    route.asset.tariNetwork === 'Ootle' ? s.ootleColdAccountAddress : s.tariColdWalletAddress,
   )
   const [clicked, setClicked] = useState(false)
 
@@ -123,6 +128,20 @@ export const ReviewModal = ({
               {destAddress === tariWalletAddress ? truncateAddress(tariWalletAddress!, 15) : ethAddress}
             </div>
           </div>
+
+          {route.isWrapping && (
+            <>
+              <div className="py-[0.5px] w-full bg-gray-300 my-2"></div>
+
+              <div className="font-medium">
+                <div className="text-xs text-gray-500">
+                  {t('official_bridge_deposit_address')} <span>({fromNetwork.name})</span>
+                </div>
+
+                <div className="text-sm break-all">{depositAddress}</div>
+              </div>
+            </>
+          )}
 
           <div className="py-[0.5px] w-full bg-gray-300 my-2"></div>
 

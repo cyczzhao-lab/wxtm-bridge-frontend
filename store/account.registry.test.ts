@@ -3,7 +3,11 @@ import { baseSepolia } from 'viem/chains'
 import { bech32m } from 'bech32'
 import { GetOotleWrapTokenParamsRespDTO, OotlePublicEvmChainDTO } from '@tari-project/wxtm-bridge-backend-api'
 
-const mocks = vi.hoisted(() => ({ getParams: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  getParams: vi.fn(),
+  sendErrorMessage: vi.fn(),
+  pins: {} as Record<string, string>,
+}))
 
 const WTARI = '0x1111111111111111111111111111111111111111'
 const WTARI_BRIDGE = '0x2222222222222222222222222222222222222222'
@@ -19,6 +23,9 @@ vi.mock('@/contracts/deployments', async (importOriginal) => {
     }),
   }
 })
+// test-local pinned cold accounts, filled in beforeEach
+vi.mock('@/config/bridge-addresses', () => ({ OOTLE_COLD_ACCOUNT_ADDRESSES: mocks.pins }))
+vi.mock('@/utils/universe', () => ({ sendErrorMessage: mocks.sendErrorMessage }))
 vi.mock('@tari-project/wxtm-bridge-backend-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tari-project/wxtm-bridge-backend-api')>()),
   OotleWrapTokenService: { getOotleWrapTokenParams: mocks.getParams },
@@ -57,6 +64,9 @@ beforeEach(async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   vi.spyOn(console, 'info').mockImplementation(() => {})
   useAppStore.setState({ network: 'esmeralda' })
+  mocks.pins.esmeralda = COLD
+  mocks.sendErrorMessage.mockReset()
+  useBridgeStore.setState({ depositAddressUnverified: { Tari: false, Ootle: false } })
   useTariAccountStore.setState({ ootleAccount: { address: COLD, network: 'esmeralda' } })
   // the session loaded an active chain
   mocks.getParams.mockResolvedValueOnce(params(OotlePublicEvmChainDTO.status.ACTIVE))
@@ -115,5 +125,55 @@ describe('depositAddressReady (phase 2)', () => {
     mocks.getParams.mockResolvedValueOnce(params(OotlePublicEvmChainDTO.status.ACTIVE))
     await refreshOotleRegistry()
     expect(useBridgeStore.getState().ootleDepositsReady).toBe(true)
+  })
+})
+
+describe('pinned Ootle cold account (SEC-27)', () => {
+  // the same keys under a different account key
+  const OTHER = bech32m.encode(
+    'otl_esm_',
+    bech32m.toWords(
+      Uint8Array.from(
+        Buffer.from('00'.repeat(32) + 'e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76', 'hex'),
+      ),
+    ),
+    1023,
+  )
+
+  it('keeps the pinned address when the params match it', async () => {
+    expect(useBridgeStore.getState().ootleColdAccountAddress).toBe(COLD)
+    expect(useBridgeStore.getState().depositAddressUnverified.Ootle).toBe(false)
+    expect(mocks.sendErrorMessage).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [
+      'the params name another address',
+      () =>
+        mocks.getParams.mockResolvedValueOnce({
+          ...params(OotlePublicEvmChainDTO.status.ACTIVE),
+          coldAccountAddress: OTHER,
+        }),
+    ],
+    [
+      'the network has no pinned address',
+      () => {
+        mocks.pins.esmeralda = ''
+        mocks.getParams.mockResolvedValueOnce(params(OotlePublicEvmChainDTO.status.ACTIVE))
+      },
+    ],
+  ])('blocks wraps but keeps unwraps and reports once when %s', async (_, arrange) => {
+    arrange()
+    await refreshOotleRegistry()
+    expect(useBridgeStore.getState().ootleColdAccountAddress).toBe('')
+    expect(statuses()).toEqual([[BASE_SEPOLIA, 'active']])
+    expect(useBridgeStore.getState().depositAddressUnverified.Ootle).toBe(true)
+
+    mocks.getParams.mockResolvedValueOnce({
+      ...params(OotlePublicEvmChainDTO.status.ACTIVE),
+      coldAccountAddress: OTHER,
+    })
+    await refreshOotleRegistry()
+    expect(mocks.sendErrorMessage).toHaveBeenCalledTimes(1)
   })
 })

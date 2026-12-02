@@ -12,6 +12,11 @@ export function parseWxtmTokenAmount(amount: string): string {
   return parsed.toString()
 }
 
+// The amount as a plain decimal string ('10', '10.5'): no trailing dot, at most 6 decimals (more throws).
+export function normalizeWxtmTokenAmount(amount: string): string {
+  return utils.formatUnits(parseWxtmTokenAmount(amount), 6).replace(/\.0$/, '')
+}
+
 export function parseToMaxAllowed(
   input: string,
   maxValue = config.MAX_BRIDGE_AMOUNT,
