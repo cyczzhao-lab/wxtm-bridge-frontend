@@ -3,7 +3,7 @@
 // bootstrap scripts change with every build, so their hashes are taken from the output itself.
 // frame-ancestors cannot be set by a meta tag; the parent-origin check (SEC-11) is the framing control.
 import { createHash } from 'node:crypto'
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 // Part of next; reads the same .env files the build did.
@@ -56,7 +56,8 @@ export function addCspMeta(html, devBuild) {
   return html.replace(CHARSET_META, CHARSET_META + meta)
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+// Real paths: argv[1] keeps a symlinked path (e.g. /tmp on macOS) that import.meta.url resolves.
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   nextEnv.loadEnvConfig(process.cwd())
   const devBuild = process.env.NEXT_PUBLIC_ALLOW_UNIVERSE_DEV_ORIGIN === 'true'
   const pages = readdirSync('out', { recursive: true }).filter((file) => file.endsWith('.html'))
