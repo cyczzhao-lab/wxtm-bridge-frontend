@@ -74,7 +74,7 @@ vi.mock('@tari-project/wxtm-bridge-backend-api', async (importOriginal) => ({
 }))
 
 const { useBridgeStore } = await import('@/store/bridge')
-const { useTariAccountStore, setLastOngoingBridgeTx } = await import('@/store/account')
+const { useTariAccountStore, setLastOngoingBridgeTx, hasUnconfirmedBurn } = await import('@/store/account')
 const useAppStore = (await import('@/store/app')).default
 const { useModalStore } = await import('@/store/modal')
 const { bech32m } = await import('bech32')
@@ -352,13 +352,30 @@ describe('useBridgeToTari outcome (SEC-28)', () => {
     }
   })
 
-  it('sees a burn replaced once its nonce is used without it, and tells the user', async () => {
-    mocks.waitForTransactionReceipt.mockRejectedValue(new Error('timed out'))
-    mocks.getTransactionCount.mockResolvedValue(8)
-    expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1', ME, DEST)).toBe(false)
-    await vi.waitFor(() => expect(useBridgeStore.getState().bridgeError).toBe('unwrap_replaced'))
-    expect(useBridgeStore.getState().unwrapTxHash).toBe('0xhash')
-    expect(useTariAccountStore.getState().ongoingBridgeTx).toBeUndefined()
+  it('keeps blocking a burn whose nonce was used without it, since a speed-up looks the same', async () => {
+    vi.useFakeTimers()
+    try {
+      mocks.waitForTransactionReceipt.mockRejectedValue(new Error('timed out'))
+      mocks.getTransactionCount.mockResolvedValue(8)
+      expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1', ME, DEST)).toBe(false)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(useBridgeStore.getState()).toMatchObject({
+        bridgeError: 'unwrap_outcome_unknown',
+        unwrapTxHash: '0xhash',
+      })
+      expect(useModalStore.getState().isModalOpen).toBe(true)
+      // not reported as "nothing was burned": the record stays and still blocks new bridges
+      expect(useTariAccountStore.getState().ongoingBridgeTx).toMatchObject({
+        transactionHash: '0xhash',
+        unconfirmedBurnChainId: baseSepolia.id,
+      })
+      expect(hasUnconfirmedBurn()).toBe(true)
+      // and the watch stopped: this hash will never get a receipt
+      await vi.advanceTimersByTimeAsync(60 * 60_000)
+      expect(mocks.waitForTransactionReceipt).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('reports a cancelled burn as failed, even though the cancel itself mined', async () => {

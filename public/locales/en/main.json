@@ -114,6 +114,7 @@
   "bridge_blocked_by_unwrap": "Your earlier unwrap is still waiting for confirmation. New bridges are paused until it is confirmed or you dismiss it.",
   "earlier_unwrap_pending": "Your earlier unwrap is still waiting for confirmation, so new bridges are paused. Check its status in the explorer, and dismiss it only once it is no longer pending:",
   "earlier_unwrap_dismiss": "Dismiss",
+  "unwrap_outcome_unknown": "Your unwrap transaction was replaced in your wallet, so we can't tell from here whether it burned your {{token}}. Look up your wallet address in the {{chain}} explorer to see what the replacing transaction did. New bridges stay paused until the bridge lists this unwrap or you dismiss it. The original transaction hash is below.",
   "fee_unknown": "Unknown: the bridge fee could not be loaded",
   "pending_subtext_fee_unknown": "You'll receive your {{toToken}}, less the bridge fee, in no more than {{bridgingTime}}. Funds are automatically transferred {{direction}} your linked Tari Universe wallet. You don't need to do anything else."
 }

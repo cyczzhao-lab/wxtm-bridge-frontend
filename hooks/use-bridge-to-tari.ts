@@ -317,7 +317,7 @@ const WATCH_ROUND_MS = 5 * 60_000
 
 // Keeps watching, in the background, a burn whose receipt has not come yet: in rounds, retried with backoff
 // on a timeout or an RPC error, until it settles or the record is gone (dismissed or listed). When the burn did
-// not happen the user is told, with its hash, in the failed modal.
+// not happen, or its outcome can't be told here, the user is told, with its hash, in the failed modal.
 export function watchBurn(
   wagmiConfig: Config,
   evmAddress: string,
@@ -327,7 +327,7 @@ export function watchBurn(
   attempt = 0,
 ) {
   if (!findLocalBurn(hash)) return
-  const tell = (key: 'unwrap_reverted' | 'unwrap_replaced', shownHash: string) => {
+  const tell = (key: 'unwrap_reverted' | 'unwrap_replaced' | 'unwrap_outcome_unknown', shownHash: string) => {
     setUnwrapTxHash(shownHash)
     setBridgeError(i18next.getFixedT(null, 'main')(key, { token, chain: KNOWN_EVM_CHAINS[chainId]?.name ?? chainId }))
     setModalStep(1)
@@ -346,7 +346,10 @@ export function watchBurn(
     try {
       return await settleBurn(wagmiConfig, evmAddress, chainId, hash, WATCH_ROUND_MS)
     } catch (e) {
-      // After a reload viem cannot see a replacement: the burn's nonce mined without the burn means it was.
+      // After a reload viem cannot see a replacement: the burn's nonce mined without the burn means it was
+      // replaced, but a wallet speed-up looks the same, so whether it burned can't be told. The record stays
+      // (still blocking) until the backend lists the burn or the user dismisses it; the watch stops, as this
+      // hash will never get a receipt.
       const nonce = findLocalBurn(hash)?.unconfirmedBurnNonce
       const used =
         nonce !== undefined &&
@@ -355,10 +358,7 @@ export function watchBurn(
         try {
           await client.getTransactionReceipt({ hash })
         } catch (err) {
-          if (err instanceof TransactionReceiptNotFoundError) {
-            removeLocalBurn(hash)
-            return { outcome: 'replaced', hash } as const
-          }
+          if (err instanceof TransactionReceiptNotFoundError) return { outcome: 'unknown', hash } as const
         }
       }
       throw e
@@ -368,6 +368,7 @@ export function watchBurn(
     .then(({ outcome, hash: settledHash }) => {
       if (outcome === 'reverted') tell('unwrap_reverted', settledHash)
       if (outcome === 'replaced') tell('unwrap_replaced', hash)
+      if (outcome === 'unknown') tell('unwrap_outcome_unknown', hash)
     })
     .catch((e) => {
       const delay = Math.min(5_000 * 2 ** attempt, WATCH_ROUND_MS)
