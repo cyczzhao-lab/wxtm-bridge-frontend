@@ -10,7 +10,8 @@ export type NetworkOption = 'Tari' | 'Ootle' | EvmNetworkOption
 interface BridgeConfigStoreState {
   fromNetwork: Network
   toNetwork: Network
-  wrapTokenFeePercentageBps: number
+  // undefined until the wrap params load, so no fee is shown from a default
+  wrapTokenFeePercentageBps: number | undefined
   unwrapTokenFeePercentageBps: number
   // The pinned cold-wallet address once the params' address matched it; '' blocks wXTM wraps.
   tariColdWalletAddress: string
@@ -39,7 +40,7 @@ interface BridgeConfigStoreState {
   unconfirmedPaymentId: string
 }
 const initialState: BridgeConfigStoreState = {
-  wrapTokenFeePercentageBps: 50, // 0.5% fee
+  wrapTokenFeePercentageBps: undefined,
   unwrapTokenFeePercentageBps: 50, // 0.5% fee
   tariColdWalletAddress: '',
   depositAddressUnverified: { Tari: false, Ootle: false },

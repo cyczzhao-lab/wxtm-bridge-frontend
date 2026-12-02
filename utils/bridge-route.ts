@@ -22,7 +22,8 @@ export type AssetConfig = {
   tokenAddress: WagmiAddress
   bridgeAddress: WagmiAddress
   explorerUrl: string
-  wrapFeeBps: number
+  // undefined for wXTM until its wrap params load
+  wrapFeeBps: number | undefined
   unwrapFeeBps: number
 }
 
@@ -58,7 +59,7 @@ export function getSafeExplorerUrl(chainId: number, paramsUrl: string): string {
 export function getWxtmAsset(
   connectedChainId: number | undefined,
   isMainNet: boolean,
-  wrapFeeBps: number,
+  wrapFeeBps: number | undefined,
   unwrapFeeBps: number,
 ): AssetConfig {
   let chainId: number = isMainNet ? mainnet.id : sepolia.id

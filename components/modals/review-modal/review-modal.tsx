@@ -36,6 +36,8 @@ export const ReviewModal = ({
     route.asset.tariNetwork === 'Ootle' ? s.ootleColdAccountAddress : s.tariColdWalletAddress,
   )
   const [clicked, setClicked] = useState(false)
+  // '' while the fee is not known
+  const shown = (value: string) => (value ? parseFloat(value).toPrecision() : '—')
 
   const handleClick = useCallback(() => {
     if (clicked || !bridgeHandler) return
@@ -149,7 +151,7 @@ export const ReviewModal = ({
             <div className="text-xs text-gray-500">You will receive</div>
 
             <div className="text-sm">
-              {parseFloat(amountAfterFee).toPrecision()} {toToken}
+              {shown(amountAfterFee)} {toToken}
             </div>
           </div>
 
@@ -160,11 +162,13 @@ export const ReviewModal = ({
               <div className="text-xs text-gray-500">Network fee</div>
 
               <div className="text-sm">
-                {parseFloat(feeAmount).toPrecision()} {fromToken}
+                {shown(feeAmount)} {fromToken}
               </div>
             </div>
 
-            <div className="text-gray-500 text-[10px] text-right self-end">Fees {feePercentage.toPrecision()}%</div>
+            <div className="text-gray-500 text-[10px] text-right self-end">
+              Fees {feePercentage?.toPrecision() ?? '—'}%
+            </div>
           </div>
 
           <div className="py-[0.5px] w-full bg-gray-300 my-2"></div>
