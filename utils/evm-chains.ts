@@ -11,3 +11,13 @@ export const KNOWN_EVM_CHAINS: Record<number, Chain> = {
   [arbitrum.id]: arbitrum,
   [arbitrumSepolia.id]: arbitrumSepolia,
 }
+
+// The known chains on the same side of the mainnet/testnet line as the Universe network.
+export function getEvmChainsFor(network: string): Chain[] {
+  return Object.values(KNOWN_EVM_CHAINS).filter((chain) => !chain.testnet === (network === 'mainnet'))
+}
+
+// Whether a chain is on the Universe network's side of the line; false while the network is unknown.
+export function isOnNetworkSide(chainId: number | undefined, network: string): boolean {
+  return network !== '' && getEvmChainsFor(network).some((chain) => chain.id === chainId)
+}

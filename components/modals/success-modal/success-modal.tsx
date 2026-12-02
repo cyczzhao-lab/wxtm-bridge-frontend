@@ -10,7 +10,6 @@ import { CopyIcon } from '@/styles/copyIcon'
 import { getTransactionAmount } from '@/utils/transaction'
 import { truncateAddress } from '@/utils/truncate'
 import { sendErrorMessage } from '@/utils/universe'
-import { utils } from 'ethers'
 import { useTranslation } from 'react-i18next'
 import {
   CopyIconWrapper,
@@ -23,6 +22,7 @@ import { SuccessModalProps } from './success-modal.types'
 import { useBridgeRoute } from '@/hooks/use-bridge-route'
 import { getUnlistedOotleLabels } from '@/utils/bridge-route'
 import { removeStoredWrap } from '@/hooks/use-bridge-ootle-to-evm'
+import { formatTokenAmount, parseBaseUnits } from '@/utils/parse-wxtm-token-amount'
 
 export const SuccessModal = ({
   closeModalAction,
@@ -82,10 +82,11 @@ export const SuccessModal = ({
 
   const transaction = detailedTx || ongoingBridgeTx
   const { amount: txAmount, decimals } = transaction ? getTransactionAmount(transaction) : { amount: '0', decimals: 6 }
-  const amount = parseFloat(utils.formatUnits(txAmount, decimals)).toPrecision()
+  const amount = formatTokenAmount(parseBaseUnits(txAmount), decimals)
 
+  // '' for an unwrap recorded while its fee was unknown
   const txAmountToReceive = transaction?.amountAfterFee ?? '0'
-  const amountToReceive = parseFloat(utils.formatUnits(txAmountToReceive, decimals)).toPrecision()
+  const amountToReceive = txAmountToReceive && formatTokenAmount(parseBaseUnits(txAmountToReceive), decimals)
 
   const destAddressRaw = detailedTx ? detailedTx.destinationAddress : (ongoingBridgeTx?.destinationAddress ?? '')
 
@@ -157,9 +158,7 @@ export const SuccessModal = ({
         <div className="flex flex-col my-4">
           <div className="font-medium">
             <div className="text-xs text-gray-500">{t('amount_to_receive')}</div>
-            <div className="text-sm">
-              {amountToReceive} {toToken}
-            </div>
+            <div className="text-sm">{amountToReceive ? `${amountToReceive} ${toToken}` : t('fee_unknown')}</div>
           </div>
 
           <div className="py-[0.5px] w-full bg-gray-300 my-2"></div>

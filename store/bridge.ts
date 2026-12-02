@@ -12,13 +12,16 @@ interface BridgeConfigStoreState {
   toNetwork: Network
   // undefined until the wrap params load, so no fee is shown from a default
   wrapTokenFeePercentageBps: number | undefined
-  unwrapTokenFeePercentageBps: number
+  // undefined while the backend does not report the wXTM unwrap fee
+  unwrapTokenFeePercentageBps: number | undefined
   // The pinned cold-wallet address once the params' address matched it; '' blocks wXTM wraps.
   tariColdWalletAddress: string
   // The params' deposit address did not match the pinned one, or the network has none pinned.
   depositAddressUnverified: Record<AssetConfig['tariNetwork'], boolean>
   unwrapFailed: boolean
   unwrapSuccess: boolean
+  // Hash of the current unwrap's burn once submitted ('' before); shown until the modal closes.
+  unwrapTxHash: string
   exceededDailyLimit: boolean
   ootleAssets: AssetConfig[]
   // The pinned cold-account address once the params' address matched it; '' blocks wTARI wraps.
@@ -41,7 +44,7 @@ interface BridgeConfigStoreState {
 }
 const initialState: BridgeConfigStoreState = {
   wrapTokenFeePercentageBps: undefined,
-  unwrapTokenFeePercentageBps: 50, // 0.5% fee
+  unwrapTokenFeePercentageBps: undefined,
   tariColdWalletAddress: '',
   depositAddressUnverified: { Tari: false, Ootle: false },
   // Placeholders until the route hook resolves them by option against the current networks.
@@ -54,6 +57,7 @@ const initialState: BridgeConfigStoreState = {
   },
   unwrapFailed: false,
   unwrapSuccess: false,
+  unwrapTxHash: '',
   exceededDailyLimit: false,
   ootleAssets: [],
   ootleColdAccountAddress: '',
@@ -74,7 +78,7 @@ export const setWrapTokenFeePercentageBps = (fee: number) =>
     wrapTokenFeePercentageBps: fee,
   })
 
-export const setUnwrapTokenFeePercentageBps = (fee: number) =>
+export const setUnwrapTokenFeePercentageBps = (fee: number | undefined) =>
   useBridgeStore.setState({
     unwrapTokenFeePercentageBps: fee,
   })
@@ -140,4 +144,5 @@ export const setUnconfirmedError = (bridgeError: string, paymentId: string) =>
 
 export const setUnwrapFailed = (unwrapFailed: boolean) => useBridgeStore.setState({ unwrapFailed })
 export const setUnwrapSuccess = (unwrapSuccess: boolean) => useBridgeStore.setState({ unwrapSuccess })
+export const setUnwrapTxHash = (unwrapTxHash: string) => useBridgeStore.setState({ unwrapTxHash })
 export const setExceededDailyLimit = (exceededDailyLimit: boolean) => useBridgeStore.setState({ exceededDailyLimit })

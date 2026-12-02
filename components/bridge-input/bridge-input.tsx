@@ -4,6 +4,8 @@ import { TextField } from '@mui/material'
 
 import { BridgeInputProps } from './bridge-input.types'
 import { useBridgeInfo } from '@/hooks/use-bridge-info'
+import { formatTokenAmount, parseWxtmTokenAmount } from '@/utils/parse-wxtm-token-amount'
+import { config } from '@/config'
 
 export const BridgeInput = ({ route, availableBalance, remainingDailyLimit }: BridgeInputProps) => {
   const [valueLength, setValueLength] = useState(5)
@@ -72,14 +74,6 @@ export const BridgeInput = ({ route, availableBalance, remainingDailyLimit }: Br
       name="amount"
       control={control}
       rules={{
-        min: {
-          value: minAmount,
-          message: `Min amount is ${minAmount.toLocaleString()} ${fromToken}`,
-        },
-        max: {
-          value: maxAmount,
-          message: `Max amount is ${maxAmount} ${fromToken}`,
-        },
         pattern: {
           value: /^\d+(\.\d{0,6})?$/,
           message: 'Max 6 decimal places allowed',
@@ -88,18 +82,23 @@ export const BridgeInput = ({ route, availableBalance, remainingDailyLimit }: Br
           if (value === '' || value === undefined) {
             return 'Amount is required'
           }
-          const amount = parseFloat(value)
-          if (isNaN(amount)) {
+          let amount
+          try {
+            amount = BigInt(parseWxtmTokenAmount(value))
+          } catch {
             return 'Amount must be a valid number'
           }
-          if (amount > maxAmount) {
+          if (amount < BigInt(minAmount) * BigInt(config.MICRO_XTM_PER_XTM)) {
+            return `Min amount is ${minAmount.toLocaleString()} ${fromToken}`
+          }
+          if (amount > BigInt(maxAmount) * BigInt(config.MICRO_XTM_PER_XTM)) {
             return `Max amount is ${maxAmount} ${fromToken}`
           }
           if (amount > availableBalance) {
             return `Not enough ${fromToken}`
           }
           if (remainingDailyLimit !== undefined && amount > remainingDailyLimit) {
-            return `Daily limit exceeded. Remaining: ${remainingDailyLimit.toLocaleString()} ${tariToken}`
+            return `Daily limit exceeded. Remaining: ${formatTokenAmount(remainingDailyLimit, 6)} ${tariToken}`
           }
           return true
         },

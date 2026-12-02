@@ -19,7 +19,9 @@ import useAppStore from '@/store/app'
 import { BackendBridgeTransaction, BackendUnwrapTransaction, CombinedBridgeTransaction } from '@/types/transactions'
 import {
   getBackendBridgeTxsFromTU,
-  removeOngoingTransaction,
+  forgetUnconfirmedBurn,
+  isUnconfirmedBurn,
+  removeOngoingTransactionExceptBurn,
   setBackendBridgeTxs,
   setBackendUnwrapTxs,
   setCombinedBridgeTxs,
@@ -212,8 +214,8 @@ export const useBridgeTransaction = () => {
       const candidates = combinedTransactions.filter(
         (tx) => !(tx.type === 'wrap' && tx.detailsHidden) || isSameTransaction(tx, localTx?.paymentId),
       )
-      // Find a pending transaction (checking both wrap and unwrap statuses)
-      const ongoing = candidates.find((tx) => {
+      // A pending transaction (checking both wrap and unwrap statuses)
+      const isPendingRow = (tx: CombinedBridgeTransaction) => {
         if (tx.type === 'wrap') {
           return (
             tx.status === UserTransactionDTO.status.PENDING ||
@@ -228,9 +230,11 @@ export const useBridgeTransaction = () => {
             tx.status === UserUnwrappedTransactionDTO.status.ON_HOLD
           )
         }
-      })
+      }
       // Read at call time: callers run this right after changing the ongoing tx.
       const { ongoingBridgeTx, lastOngoingPaymentIdFromTU } = useTariAccountStore.getState()
+      // While a burn submitted here is unconfirmed, only its own row may take its record's place.
+      const burnUnconfirmed = isUnconfirmedBurn(ongoingBridgeTx)
       // The listing has only the reference; prefer the real paymentId a row was matched by, which the
       // stored record in Universe is removed by (after a restart only lastOngoingPaymentIdFromTU has it).
       const realPaymentId = (row: CombinedBridgeTransaction) =>
@@ -246,7 +250,16 @@ export const useBridgeTransaction = () => {
         !!ongoingBridgeTx.transactionHash &&
         tx.transactionHash?.toLowerCase() === ongoingBridgeTx.transactionHash.toLowerCase()
 
-      if (ongoing) {
+      // Listed by the backend: its row tracks the burn from now on, so the saved copy goes.
+      if (ongoingBridgeTx?.type === 'unwrap' && candidates.some(isLocalBurn)) {
+        forgetUnconfirmedBurn(ongoingBridgeTx.transactionHash)
+      }
+
+      const ongoing = candidates.find((tx) => isPendingRow(tx) && isLocalBurn(tx)) ?? candidates.find(isPendingRow)
+      // The burn's own row already finished: it takes the completion path below, even with another row pending.
+      const burnFinished = burnUnconfirmed && candidates.some((tx) => isLocalBurn(tx) && !isPendingRow(tx))
+      if (ongoing && burnUnconfirmed && !burnFinished && !isLocalBurn(ongoing)) return ongoingBridgeTx ?? null
+      if (ongoing && !burnFinished) {
         // A wrap row is keyed by its reference; keep the local record (real paymentId, failed state).
         if (
           ongoing.type === 'wrap' &&
@@ -262,10 +275,13 @@ export const useBridgeTransaction = () => {
           return useTariAccountStore.getState().ongoingBridgeTx ?? null
         }
         const ongoingTransaction: OngoingUserTransaction = { ...ongoing, paymentId: realPaymentId(ongoing) }
+        // the burn's own row replaces its record whatever its createdAt (clock skew)
         if (
-          (ongoingTransaction.paymentId !== ongoingBridgeTx?.paymentId ||
+          isLocalBurn(ongoing) ||
+          ((ongoingTransaction.paymentId !== ongoingBridgeTx?.paymentId ||
             ongoingTransaction.status !== ongoingBridgeTx?.status) &&
-          (!ongoingBridgeTx || new Date(ongoing.createdAt).getTime() > new Date(ongoingBridgeTx?.createdAt).getTime())
+            (!ongoingBridgeTx ||
+              new Date(ongoing.createdAt).getTime() > new Date(ongoingBridgeTx?.createdAt).getTime()))
         ) {
           setLastOngoingBridgeTx(ongoingTransaction)
         }
@@ -275,10 +291,11 @@ export const useBridgeTransaction = () => {
       // If no pending tx found, but previously had one, check if it succeeded/failed
       // check also with the paymentId from the TU to display modal after the bridge relaunch
       const ongoingCompleted = candidates.find((tx) => {
-        const hasValidPaymentId =
-          isSameTransaction(tx, ongoingBridgeTx?.paymentId) ||
-          isSameTransaction(tx, lastOngoingPaymentIdFromTU) ||
-          isLocalBurn(tx)
+        const hasValidPaymentId = burnUnconfirmed
+          ? isLocalBurn(tx)
+          : isSameTransaction(tx, ongoingBridgeTx?.paymentId) ||
+            isSameTransaction(tx, lastOngoingPaymentIdFromTU) ||
+            isLocalBurn(tx)
 
         if (tx.type === 'wrap') {
           return (
@@ -305,8 +322,8 @@ export const useBridgeTransaction = () => {
         return ongoingTransaction
       }
     } else {
-      // No transactions found, clear any pending transaction
-      removeOngoingTransaction()
+      // No transactions found, clear any pending transaction, except a burn the backend has not indexed yet
+      removeOngoingTransactionExceptBurn()
     }
 
     return null

@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useCallback, useEffect, useRef } from 'react'
+import React, { useCallback, useRef } from 'react'
 import { useConnection } from 'wagmi'
 
 import ConnectionModal from '@/components/modals/connection-modal/connection-modal'
@@ -47,7 +47,7 @@ export const MainModal = ({
   const { bridgeToEthereum } = useBridgeToEthereum()
   const { bridgeOotleToEvm } = useBridgeOotleToEvm()
 
-  const { bridgeToTari, isSuccess, isError, error, isPending } = useBridgeToTari(ethAddress || '0x', asset)
+  const { bridgeToTari } = useBridgeToTari(ethAddress || '0x', asset)
 
   const handleBridgeToEthereum = useCallback(() => {
     if (!amount || !ethAddress) {
@@ -88,9 +88,14 @@ export const MainModal = ({
     }
     console.debug(`[ TAPPLET-BRIDGE ] Initiating transaction...`)
     setModalStep(3)
-    const success = await bridgeToTari(amount, ethAddress, tariWalletAddress)
-    if (success) {
+    // left over from an earlier unwrap, it would open the pending modal as soon as this burn is recorded
+    setUnwrapSuccess(false)
+    // true only once the burn is mined
+    if (await bridgeToTari(amount, ethAddress, tariWalletAddress)) {
+      console.debug(`[ TAPPLET-BRIDGE ] Unwrap transaction success!`)
       setUnwrapFailed(false)
+      setModalStep(2)
+      setUnwrapSuccess(true)
     } else if (useBridgeStore.getState().exceededDailyLimit) {
       // as for wraps: close the modal and let the daily-limit banner explain
       setIsModalOpen(false)
@@ -98,17 +103,6 @@ export const MainModal = ({
       setUnwrapFailed(true)
     }
   }
-
-  useEffect(() => {
-    if (isSuccess) {
-      console.debug(`[ TAPPLET-BRIDGE ] Unwrap transaction success!`)
-      setModalStep(2)
-      setUnwrapSuccess(true)
-    } else if (isError) {
-      console.error(`[ TAPPLET-BRIDGE ] Unwrap transaction failed:`, error)
-      setUnwrapFailed(true)
-    }
-  }, [isPending, isSuccess, isError, error])
 
   if (step === 0 && isConnected) return null
 

@@ -1,14 +1,21 @@
-// Drives the real unwrap hook (outside React, wagmi stubbed) to check the chain registry is re-read
-// right before the irreversible burn.
+// Drives the real unwrap hook (outside React, wagmi stubbed): the checks before the irreversible burn,
+// and how its outcome is reported once submitted.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { base, baseSepolia } from 'viem/chains'
+import { parseEther, TransactionReceiptNotFoundError } from 'viem'
+import { arbitrumSepolia, baseSepolia, sepolia } from 'viem/chains'
 import type { AssetConfig } from '@/utils/bridge-route'
+import type { UserUnwrappedTransactionDTO } from '@tari-project/wxtm-bridge-backend-api'
 
 const mocks = vi.hoisted(() => ({
   writeContract: vi.fn(),
   refreshOotleRegistry: vi.fn(),
   signTypedData: vi.fn(),
   domain: { name: 'wTARI', version: '1' },
+  waitForTransactionReceipt: vi.fn(),
+  getTransaction: vi.fn(),
+  getTransactionCount: vi.fn(),
+  getTransactionReceipt: vi.fn(),
+  getOotleRemainingDailyLimit: vi.fn(),
 }))
 
 vi.mock('zustand', async () => {
@@ -42,19 +49,34 @@ vi.mock('wagmi', () => ({
   }),
   useWriteContract: () => ({ mutateAsync: mocks.writeContract, isPending: false, isSuccess: false, isError: false }),
 }))
-vi.mock('wagmi/actions', () => ({ getWalletClient: async () => ({ signTypedData: mocks.signTypedData }) }))
-vi.mock('@/store/account', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/store/account')>()),
-  refreshOotleRegistry: mocks.refreshOotleRegistry,
+vi.mock('wagmi/actions', () => ({
+  getWalletClient: async () => ({ signTypedData: mocks.signTypedData }),
+  // viem's public-client wait: it resolves with reverted receipts and reports replacements via onReplaced
+  getPublicClient: () => ({
+    waitForTransactionReceipt: mocks.waitForTransactionReceipt,
+    getTransaction: mocks.getTransaction,
+    getTransactionCount: mocks.getTransactionCount,
+    getTransactionReceipt: mocks.getTransactionReceipt,
+  }),
 }))
+vi.mock('@/store/account', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/store/account')>()
+  return {
+    ...actual,
+    refreshOotleRegistry: mocks.refreshOotleRegistry,
+    // the real store update, replaceable per test
+    setLastOngoingBridgeTx: vi.fn(actual.setLastOngoingBridgeTx),
+  }
+})
 vi.mock('@tari-project/wxtm-bridge-backend-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tari-project/wxtm-bridge-backend-api')>()),
-  OotleTokensUnwrappedService: { getOotleRemainingDailyLimit: vi.fn(async () => '1000000000000') },
+  OotleTokensUnwrappedService: { getOotleRemainingDailyLimit: mocks.getOotleRemainingDailyLimit },
 }))
 
 const { useBridgeStore } = await import('@/store/bridge')
-const { useTariAccountStore } = await import('@/store/account')
+const { useTariAccountStore, setLastOngoingBridgeTx, hasUnconfirmedBurn } = await import('@/store/account')
 const useAppStore = (await import('@/store/app')).default
+const { useModalStore } = await import('@/store/modal')
 const { bech32m } = await import('bech32')
 const { useBridgeToTari } = await import('./use-bridge-to-tari')
 
@@ -69,6 +91,19 @@ const ASSET = {
   unwrapFeeBps: 40,
 } as unknown as AssetConfig
 const ME = '0x3333333333333333333333333333333333333333'
+// an earlier burn submitted here whose receipt never came
+const PENDING_BURN = {
+  type: 'unwrap' as const,
+  paymentId: '',
+  amount: '1000000000000000000',
+  amountAfterFee: '996000000000000000',
+  createdAt: '2026-12-01T10:00:00.000Z',
+  transactionHash: '0xearlier',
+  blockTimestamp: '',
+  status: 'PENDING' as UserUnwrappedTransactionDTO.status,
+  destinationAddress: 'otl_dest',
+  unconfirmedBurnChainId: baseSepolia.id,
+}
 const SIGNATURE = `0x${'11'.repeat(32)}${'22'.repeat(32)}1b`
 const encode = (hex: string) =>
   bech32m.encode('otl_esm_', bech32m.toWords(Uint8Array.from(Buffer.from(hex, 'hex'))), 1023)
@@ -81,7 +116,16 @@ beforeEach(() => {
   mocks.signTypedData.mockResolvedValue(SIGNATURE)
   mocks.domain = { name: 'wTARI', version: '1' }
   mocks.writeContract.mockResolvedValue('0xhash')
-  useBridgeStore.setState({ bridgeError: '' })
+  mocks.waitForTransactionReceipt.mockResolvedValue({ status: 'success', transactionHash: '0xhash' })
+  // the burn's nonce is 7 and not used yet
+  mocks.getTransaction.mockResolvedValue({ nonce: 7 })
+  mocks.getTransactionCount.mockResolvedValue(7)
+  mocks.getTransactionReceipt.mockRejectedValue(new TransactionReceiptNotFoundError({ hash: '0xhash' }))
+  useModalStore.setState({ isModalOpen: false })
+  mocks.getOotleRemainingDailyLimit.mockResolvedValue('1000000000000')
+  mocks.refreshOotleRegistry.mockResolvedValue([ASSET])
+  useBridgeStore.setState({ bridgeError: '', unwrapTxHash: '', exceededDailyLimit: false })
+  useTariAccountStore.setState({ ongoingBridgeTx: undefined })
   useAppStore.setState({ network: 'esmeralda' })
 })
 
@@ -153,11 +197,254 @@ describe('useBridgeToTari EIP-712 domain check (SEC-27)', () => {
   })
 
   it('does not sign on a chain with no pinned domain', async () => {
-    const unknown = { ...ASSET, chainId: base.id, chainName: 'Base' } as AssetConfig
+    // Sepolia passes the chain check (a wXTM chain) but has no pinned wTARI domain
+    const unknown = { ...ASSET, chainId: sepolia.id, chainName: 'Sepolia' } as AssetConfig
     mocks.refreshOotleRegistry.mockResolvedValue([unknown])
     expect(await useBridgeToTari(ME, unknown).bridgeToTari('1', ME, DEST)).toBe(false)
     expect(mocks.signTypedData).not.toHaveBeenCalled()
     expect(mocks.writeContract).not.toHaveBeenCalled()
     expect(useBridgeStore.getState().bridgeError).toBe('unwrap_domain_unverified')
+  })
+})
+
+describe('useBridgeToTari daily limit (SEC-28)', () => {
+  it.each([
+    ['above the remaining limit', async () => '1000000000'],
+    ['with a remaining limit of 0', async () => '0'],
+  ])('does not sign %s', async (_, limit) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    mocks.getOotleRemainingDailyLimit.mockImplementation(limit)
+    expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1000.0001', ME, DEST)).toBe(false)
+    expect(useBridgeStore.getState().exceededDailyLimit).toBe(true)
+    expect(mocks.signTypedData).not.toHaveBeenCalled()
+    expect(mocks.writeContract).not.toHaveBeenCalled()
+  })
+
+  it('does not sign when the limit cannot be read, and says so instead of "reached for the day"', async () => {
+    mocks.getOotleRemainingDailyLimit.mockRejectedValue(new Error('backend down'))
+    expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1000.0001', ME, DEST)).toBe(false)
+    expect(useBridgeStore.getState()).toMatchObject({
+      exceededDailyLimit: false,
+      bridgeError: 'daily_limit_check_failed',
+    })
+    expect(mocks.signTypedData).not.toHaveBeenCalled()
+  })
+
+  it('signs when the amount is exactly the remaining limit', async () => {
+    mocks.getOotleRemainingDailyLimit.mockResolvedValue('1000000100')
+    expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1000.0001', ME, DEST)).toBe(true)
+    expect(useBridgeStore.getState().exceededDailyLimit).toBe(false)
+  })
+})
+
+describe('useBridgeToTari outcome (SEC-28)', () => {
+  it('unwraps 1000.0001 with validAfter 0 and reports it mined', async () => {
+    expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1000.0001', ME, DEST)).toBe(true)
+    const { args, chainId } = mocks.writeContract.mock.calls[0][0]
+    expect(args[1]).toBe(parseEther('1000.0001'))
+    expect(args[2]).toBe(BigInt(0))
+    expect(chainId).toBe(baseSepolia.id)
+    expect(mocks.waitForTransactionReceipt).toHaveBeenCalledWith(expect.objectContaining({ hash: '0xhash' }))
+    expect(useBridgeStore.getState()).toMatchObject({ unwrapTxHash: '0xhash', bridgeError: '' })
+    expect(useTariAccountStore.getState().ongoingBridgeTx).toMatchObject({
+      amount: '1000000100000000000000',
+      transactionHash: '0xhash',
+    })
+    // confirmed: no longer holds back new bridges
+    expect(useTariAccountStore.getState().ongoingBridgeTx).not.toHaveProperty('unconfirmedBurnChainId', baseSepolia.id)
+  })
+
+  it('removes only its own record when the burn reverts', async () => {
+    const other = { ...PENDING_BURN, transactionHash: '0xother', unconfirmedBurnChainId: undefined }
+    mocks.waitForTransactionReceipt.mockImplementation(async () => {
+      // a background refresh put another record in the slot meanwhile
+      useTariAccountStore.setState({ ongoingBridgeTx: other, lastOngoingPaymentIdFromTU: 'tu-payment' })
+      return { status: 'reverted', transactionHash: '0xhash' }
+    })
+    expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1', ME, DEST)).toBe(false)
+    expect(useTariAccountStore.getState()).toMatchObject({
+      ongoingBridgeTx: { transactionHash: '0xother' },
+      lastOngoingPaymentIdFromTU: 'tu-payment',
+    })
+  })
+
+  it('refuses a second unwrap while an earlier burn is unconfirmed, and keeps that burn', async () => {
+    useTariAccountStore.setState({ ongoingBridgeTx: PENDING_BURN })
+    expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1', ME, DEST)).toBe(false)
+    expect(useBridgeStore.getState().bridgeError).toBe('bridge_blocked_by_unwrap')
+    expect(mocks.signTypedData).not.toHaveBeenCalled()
+    expect(useTariAccountStore.getState().ongoingBridgeTx).toEqual(PENDING_BURN)
+  })
+
+  it('records no amount after fee when the unwrap fee is unknown', async () => {
+    const unknownFee = { ...ASSET, unwrapFeeBps: undefined }
+    mocks.refreshOotleRegistry.mockResolvedValue([unknownFee])
+    expect(await useBridgeToTari(ME, unknownFee).bridgeToTari('1', ME, DEST)).toBe(true)
+    expect(useTariAccountStore.getState().ongoingBridgeTx).toMatchObject({ amountAfterFee: '' })
+  })
+
+  it('reports a reverted burn as failed, with its hash', async () => {
+    mocks.waitForTransactionReceipt.mockResolvedValue({ status: 'reverted', transactionHash: '0xhash' })
+    expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1', ME, DEST)).toBe(false)
+    expect(useBridgeStore.getState()).toMatchObject({ unwrapTxHash: '0xhash', bridgeError: 'unwrap_reverted' })
+    expect(useTariAccountStore.getState().ongoingBridgeTx).toBeUndefined()
+  })
+
+  it('records the burn as pending as soon as it has a hash', async () => {
+    mocks.waitForTransactionReceipt.mockImplementation(async () => {
+      expect(useTariAccountStore.getState().ongoingBridgeTx).toMatchObject({
+        transactionHash: '0xhash',
+        status: 'PENDING',
+      })
+      return { status: 'success', transactionHash: '0xhash' }
+    })
+    expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1', ME, DEST)).toBe(true)
+  })
+
+  it('reports a burn it cannot confirm as submitted and keeps tracking it', async () => {
+    mocks.waitForTransactionReceipt.mockRejectedValue(new Error('rpc timeout'))
+    expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1', ME, DEST)).toBe(false)
+    expect(useBridgeStore.getState()).toMatchObject({ unwrapTxHash: '0xhash', bridgeError: 'unwrap_unconfirmed' })
+    expect(useTariAccountStore.getState().ongoingBridgeTx).toMatchObject({
+      transactionHash: '0xhash',
+      status: 'PENDING',
+      unconfirmedBurnChainId: baseSepolia.id,
+    })
+  })
+
+  it('keeps watching a burn after a timeout and lifts the block once it is mined', async () => {
+    mocks.waitForTransactionReceipt
+      .mockRejectedValueOnce(new Error('timed out'))
+      .mockResolvedValueOnce({ status: 'success', transactionHash: '0xhash' })
+    expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1', ME, DEST)).toBe(false)
+    await vi.waitFor(() =>
+      expect(useTariAccountStore.getState().ongoingBridgeTx).toMatchObject({ unconfirmedBurnChainId: undefined }),
+    )
+    expect(mocks.waitForTransactionReceipt).toHaveBeenLastCalledWith(
+      expect.objectContaining({ hash: '0xhash', timeout: 5 * 60_000 }),
+    )
+  })
+
+  it('tells the user when the background watch sees the burn reverted', async () => {
+    mocks.waitForTransactionReceipt
+      .mockRejectedValueOnce(new Error('timed out'))
+      .mockResolvedValueOnce({ status: 'reverted', transactionHash: '0xhash' })
+    expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1', ME, DEST)).toBe(false)
+    await vi.waitFor(() => expect(useBridgeStore.getState().bridgeError).toBe('unwrap_reverted'))
+    expect(useBridgeStore.getState().unwrapTxHash).toBe('0xhash')
+    expect(useModalStore.getState().isModalOpen).toBe(true)
+    expect(useTariAccountStore.getState().ongoingBridgeTx).toBeUndefined()
+  })
+
+  it('retries the background watch after an RPC error', async () => {
+    vi.useFakeTimers()
+    try {
+      mocks.waitForTransactionReceipt
+        .mockRejectedValueOnce(new Error('timed out'))
+        .mockRejectedValueOnce(new Error('rpc down'))
+        .mockResolvedValueOnce({ status: 'success', transactionHash: '0xhash' })
+      expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1', ME, DEST)).toBe(false)
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(mocks.waitForTransactionReceipt).toHaveBeenCalledTimes(3)
+      expect(useTariAccountStore.getState().ongoingBridgeTx).toMatchObject({ unconfirmedBurnChainId: undefined })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps blocking a burn whose nonce was used without it, since a speed-up looks the same', async () => {
+    vi.useFakeTimers()
+    try {
+      mocks.waitForTransactionReceipt.mockRejectedValue(new Error('timed out'))
+      mocks.getTransactionCount.mockResolvedValue(8)
+      expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1', ME, DEST)).toBe(false)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(useBridgeStore.getState()).toMatchObject({
+        bridgeError: 'unwrap_outcome_unknown',
+        unwrapTxHash: '0xhash',
+      })
+      expect(useModalStore.getState().isModalOpen).toBe(true)
+      // not reported as "nothing was burned": the record stays and still blocks new bridges
+      expect(useTariAccountStore.getState().ongoingBridgeTx).toMatchObject({
+        transactionHash: '0xhash',
+        unconfirmedBurnChainId: baseSepolia.id,
+      })
+      expect(hasUnconfirmedBurn()).toBe(true)
+      // and the watch stopped: this hash will never get a receipt
+      await vi.advanceTimersByTimeAsync(60 * 60_000)
+      expect(mocks.waitForTransactionReceipt).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('reports a cancelled burn as failed, even though the cancel itself mined', async () => {
+    mocks.waitForTransactionReceipt.mockImplementation(async ({ onReplaced }) => {
+      onReplaced({ reason: 'cancelled' })
+      return { status: 'success', transactionHash: '0xcancel' }
+    })
+    expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1', ME, DEST)).toBe(false)
+    expect(useBridgeStore.getState()).toMatchObject({ unwrapTxHash: '0xhash', bridgeError: 'unwrap_replaced' })
+    expect(useTariAccountStore.getState().ongoingBridgeTx).toBeUndefined()
+  })
+
+  it('follows a sped-up burn to its new hash', async () => {
+    mocks.waitForTransactionReceipt.mockImplementation(async ({ onReplaced }) => {
+      onReplaced({ reason: 'repriced' })
+      return { status: 'success', transactionHash: '0xfaster' }
+    })
+    expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1', ME, DEST)).toBe(true)
+    expect(useBridgeStore.getState().unwrapTxHash).toBe('0xfaster')
+    expect(useTariAccountStore.getState().ongoingBridgeTx).toMatchObject({ transactionHash: '0xfaster' })
+  })
+
+  it("decodes the token's errors as well as the bridge's", async () => {
+    await useBridgeToTari(ME, ASSET).bridgeToTari('1', ME, DEST)
+    const { abi } = mocks.writeContract.mock.calls[0][0]
+    const errors = abi
+      .filter((item: { type: string }) => item.type === 'error')
+      .map((item: { name: string }) => item.name)
+    expect(errors).toEqual(expect.arrayContaining(['EIP3009_InvalidSignature', 'ERC20InsufficientBalance']))
+    expect(abi.some((item: { name?: string }) => item.name === 'bridgeToTariWithAuthorization')).toBe(true)
+  })
+
+  it('still reports a mined burn as successful when the bookkeeping fails', async () => {
+    vi.mocked(setLastOngoingBridgeTx).mockImplementationOnce(() => {
+      throw new Error('store broke')
+    })
+    expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1', ME, DEST)).toBe(true)
+    expect(useBridgeStore.getState().bridgeError).toBe('')
+  })
+
+  it('reports nothing submitted when the wallet rejects the burn', async () => {
+    mocks.writeContract.mockRejectedValue(new Error('user rejected'))
+    expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1', ME, DEST)).toBe(false)
+    expect(useBridgeStore.getState().unwrapTxHash).toBe('')
+    expect(mocks.waitForTransactionReceipt).not.toHaveBeenCalled()
+  })
+})
+
+describe('useBridgeToTari chain and amount checks (SEC-28)', () => {
+  it('does not sign on a test chain without wXTM or a wTARI asset', async () => {
+    const arbitrum = { ...ASSET, chainId: arbitrumSepolia.id }
+    expect(await useBridgeToTari(ME, arbitrum).bridgeToTari('1', ME, DEST)).toBe(false)
+    expect(useBridgeStore.getState().bridgeError).toBe('chain_not_supported')
+    expect(mocks.signTypedData).not.toHaveBeenCalled()
+  })
+
+  it('does not sign on a testnet chain when Universe is on mainnet', async () => {
+    useAppStore.setState({ network: 'mainnet' })
+    // a limit banner left from an earlier unwrap must not stand in for this error
+    useBridgeStore.setState({ exceededDailyLimit: true })
+    expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1', ME, DEST)).toBe(false)
+    expect(useBridgeStore.getState().bridgeError).toBe('chain_not_supported')
+    expect(useBridgeStore.getState().exceededDailyLimit).toBe(false)
+    expect(mocks.signTypedData).not.toHaveBeenCalled()
+  })
+
+  it('does not sign an amount that is not a whole micro unit', async () => {
+    expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1.0000001', ME, DEST)).toBe(false)
+    expect(useBridgeStore.getState().bridgeError).toBe('invalid_amount')
+    expect(mocks.signTypedData).not.toHaveBeenCalled()
   })
 })

@@ -15,7 +15,7 @@ import {
   ValueWrapper,
 } from './ListItem.styles'
 import { useTranslation } from 'react-i18next'
-import { formatNumber, FormatPreset } from '@/utils/formatters'
+import { formatTokenCompact, parseBaseUnits } from '@/utils/parse-wxtm-token-amount'
 import { formatTimeStamp, getTimestampFromTransaction, getStatusInfo } from './helpers'
 import { getTransactionAmount } from '@/utils/transaction'
 
@@ -229,13 +229,11 @@ const BridgeHistoryListItem = memo(function ListItem({
   // An Ootle wrap listed without its lookup details shows chain, time and status only.
   const detailsHidden = item.type === 'wrap' && item.detailsHidden === true
   const { amount: tokenAmount, decimals } = getTransactionAmount(item)
-  // Convert to XTM base units (6 decimals) for consistent formatting
-  const normalizedAmount = (Number(tokenAmount) / Math.pow(10, decimals)) * Math.pow(10, 6)
   const earningsFormatted = detailsHidden
     ? '—'
     : hideWalletBalance
       ? `***`
-      : formatNumber(normalizedAmount, FormatPreset.XTM_COMPACT).toLowerCase()
+      : formatTokenCompact(parseBaseUnits(tokenAmount), decimals).toLowerCase()
   const time = formatTimeStamp(getTimestampFromTransaction(item))
 
   const ootleChainId = item.ootleChainId

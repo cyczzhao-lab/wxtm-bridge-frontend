@@ -24,6 +24,6 @@ describe('useBridgeFees before the wrap params load (SEC-27)', () => {
   })
 
   it('computes them once the fee is known', () => {
-    expect(useBridgeFees('1000', 6, 30, 100000)).toMatchObject({ feeAmount: '3.0', amountAfterFee: '997.0' })
+    expect(useBridgeFees('1000', 6, 30, 100000)).toMatchObject({ feeAmount: '3', amountAfterFee: '997' })
   })
 })

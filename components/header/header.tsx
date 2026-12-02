@@ -6,8 +6,8 @@ import Image from 'next/image'
 import { useConnection, useChainId, useDisconnect } from 'wagmi'
 import { truncateAddress } from '@/utils/truncate'
 import { NetworkSwitchModal } from '@/components/modals/network-switch-modal'
-import { chainsMap, SupportedChain } from '@/utils/networksConfig'
 import { KNOWN_EVM_CHAINS } from '@/utils/evm-chains'
+import { getSupportedChainIds } from '@/utils/bridge-route'
 import { setBridgeError, useBridgeStore } from '@/store/bridge'
 import { BridgeHistoryListItem } from '../transactions/BridgeListItem'
 
@@ -19,17 +19,16 @@ import { setDetailedTx, useTariAccountStore } from '@/store/account'
 
 export const Header = () => {
   const bridgeTxs = useTariAccountStore((s) => s.combinedBridgeTxs)
-  const { getSupportedChains } = useAppStore()
+  const network = useAppStore((s) => s.network)
 
   const { isOffline } = useBridgeStatus()
   const { address, isConnected, chain } = useConnection()
   const ootleAssets = useBridgeStore((s) => s.ootleAssets)
-  const supportedChains: SupportedChain[] = [...getSupportedChains()]
-  for (const asset of ootleAssets) {
-    if (!supportedChains.some((c) => c.id === asset.chainId)) {
-      supportedChains.push({ id: asset.chainId, name: asset.chainName.toUpperCase(), icon: '/eth.png' })
-    }
-  }
+  const supportedChains = getSupportedChainIds(network, ootleAssets).map((id) => ({
+    id,
+    name: KNOWN_EVM_CHAINS[id].name.toUpperCase(),
+    icon: '/eth.png',
+  }))
   const disconnect = useDisconnect()
   const chainId = useChainId()
 
@@ -96,7 +95,7 @@ export const Header = () => {
                   !isNetworkSupported ? 'text-red-600 font-medium hover:cursor-pointer' : ''
                 }`}
               >
-                {chainsMap[chainId] ?? KNOWN_EVM_CHAINS[chainId]?.name.toUpperCase()}
+                {KNOWN_EVM_CHAINS[chainId]?.name.toUpperCase()}
                 {!isNetworkSupported && ' (Click to switch)'}
               </div>
             </div>

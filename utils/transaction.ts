@@ -2,7 +2,7 @@ import { BridgeFees } from '@/hooks/use-bridge-fees'
 import { BridgeInfo } from '@/hooks/use-bridge-info'
 import { OngoingUserTransaction } from '@/types/tapplet'
 import { UserTransactionDTO, UserUnwrappedTransactionDTO } from '@tari-project/wxtm-bridge-backend-api'
-import { utils } from 'ethers'
+import { formatTokenAmount, parseBaseUnits } from './parse-wxtm-token-amount'
 import i18n from 'i18next'
 
 // A finished-but-failed bridge: a wrap that timed out, or an unwrap that failed (ERROR) or whose burn
@@ -51,9 +51,9 @@ export function getWrapModalTitle(
     }
 
   const { amount: tokenAmount, decimals, amountAfterFee } = getTransactionAmount(tx)
-  const amountWithFee = parseFloat(utils.formatUnits(amountAfterFee, decimals).toString()).toPrecision()
+  const amountWithFee = formatTokenAmount(parseBaseUnits(amountAfterFee), decimals)
 
-  const amount = parseFloat(utils.formatUnits(tokenAmount, decimals).toString()).toPrecision()
+  const amount = formatTokenAmount(parseBaseUnits(tokenAmount), decimals)
 
   const bridgingTime = feeData.isOverHighBridgeThreshold ? '24-72h' : '12h'
   const fromToken = bridgeInfo.fromToken
@@ -66,7 +66,8 @@ export function getWrapModalTitle(
           amount,
           fromToken,
         }),
-        subtext: t('pending_subtext', {
+        // an unwrap recorded while the fee was unknown has no amountAfterFee
+        subtext: t(amountAfterFee ? 'pending_subtext' : 'pending_subtext_fee_unknown', {
           amount: amountWithFee,
           toToken: bridgeInfo.toToken,
           bridgingTime,

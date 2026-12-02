@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useEffectEvent, useState } from 'react'
 import { FormProvider, useForm, useWatch } from 'react-hook-form'
 import { useQuery } from '@tanstack/react-query'
-import { useConnection } from 'wagmi'
+import { useConfig, useConnection } from 'wagmi'
 import './i18initializer'
 
 import { BridgeFormValues } from '@/components/bridge-input'
@@ -14,18 +14,25 @@ import { useBridgeFees } from '@/hooks/use-bridge-fees'
 import { useBridgeToEthereum } from '@/hooks/use-bridge-to-ethereum'
 
 import { useBridgeTransaction } from '@/hooks/use-bridge-transaction'
-import { clearOotleWrapToResume, setDetailedTx, setLastOngoingBridgeTx, useTariAccountStore } from '@/store/account'
+import {
+  clearOotleWrapToResume,
+  restoreUnconfirmedBurn,
+  setDetailedTx,
+  setLastOngoingBridgeTx,
+  useTariAccountStore,
+} from '@/store/account'
+import useAppStore from '@/store/app'
+import { watchBurn } from '@/hooks/use-bridge-to-tari'
 import { UserTransactionDTO } from '@tari-project/wxtm-bridge-backend-api'
 import { isFailedTransaction } from '@/utils/transaction'
 import { FooterText } from '@/components/main/footer-text'
-import { setBridgeError, setUnwrapFailed, useBridgeStore } from '@/store/bridge'
+import { setBridgeError, setUnwrapFailed, setUnwrapTxHash, useBridgeStore } from '@/store/bridge'
 import { useFetchDailyLimit } from '@/hooks/use-fetch-daily-limit'
 import { setIsModalOpen, setModalStep, useModalStore } from '@/store/modal'
 import { useBridgeRoute } from '@/hooks/use-bridge-route'
 import { useBridgeOotleToEvm } from '@/hooks/use-bridge-ootle-to-evm'
 import { useOotleRegistryRefresh } from '@/hooks/use-ootle-registry-refresh'
 import { errorSummary } from '@/utils/error-summary'
-import useAppStore from '@/store/app'
 
 const REFETCH_LIMIT_INTERVAL = 30 * 1000 // 30 sec
 
@@ -58,7 +65,8 @@ export default function Home() {
   const { control, resetField } = methods
   const amount = useWatch({ control, name: 'amount' })
 
-  const [remainingDailyLimit, setRemainingDailyLimit] = useState<number | undefined>(undefined)
+  // micro units; undefined while unknown
+  const [remainingDailyLimit, setRemainingDailyLimit] = useState<bigint | undefined>(undefined)
 
   // Prevent main modal from showing when transaction details modal is active
   const showModalDetailedTx = !!detailedTx
@@ -125,15 +133,34 @@ export default function Home() {
   }, [isConnected, isModalOpen, modalStep, ongoingBridgeTx, showModalDetailedTx, showModalOngoingTx, unwrapSuccess])
 
   useEffect(() => {
-    if (isWrapping) {
-      // shortcut: same react-hooks 7.1 rule as above; reset during render when page.tsx is refactored
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      onNetworkChange()
-      return
+    // the previous route's limit no longer applies
+    // shortcut: same react-hooks 7.1 rule as above; reset during render when page.tsx is refactored
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    onNetworkChange()
+    if (isWrapping) return
+    let cancelled = false
+    const refresh = async () => {
+      const limit = await fetchDailyLimit()
+      if (!cancelled) setRemainingDailyLimit(limit)
     }
-    const interval = setInterval(async () => setRemainingDailyLimit(await fetchDailyLimit()), REFETCH_LIMIT_INTERVAL)
-    return () => clearInterval(interval)
+    refresh()
+    const interval = setInterval(refresh, REFETCH_LIMIT_INTERVAL)
+    return () => {
+      cancelled = true
+      clearInterval(interval)
+    }
   }, [fetchDailyLimit, isWrapping])
+
+  // A burn left unconfirmed before a reload blocks new bridges again, and its receipt is watched on.
+  const wagmiConfig = useConfig()
+  useEffect(() => {
+    if (!ethAddress || !network) return
+    const burn = restoreUnconfirmedBurn(ethAddress)
+    if (burn?.type === 'unwrap' && burn.unconfirmedBurnChainId !== undefined) {
+      const token = burn.ootleChainId !== undefined ? 'wTARI' : 'wXTM'
+      watchBurn(wagmiConfig, ethAddress, burn.unconfirmedBurnChainId, burn.transactionHash as `0x${string}`, token)
+    }
+  }, [ethAddress, network, wagmiConfig])
 
   // The Ootle account loads after the first fetch; fetch again to include its transactions.
   const ootleAddress = ootleAccount?.address
@@ -157,6 +184,7 @@ export default function Home() {
   const handleCloseModal = () => {
     resetField('amount', { defaultValue: '' })
     setUnwrapFailed(false)
+    setUnwrapTxHash('')
     setBridgeError('')
     handleSetOngoingModalOpen(false)
     setModalStep(1)

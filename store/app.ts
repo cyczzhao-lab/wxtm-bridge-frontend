@@ -3,7 +3,6 @@ import useTariSigner from './signer'
 import { EthereumNodesService, OpenAPI, PublicEthereumNodeRespDTO } from '@tari-project/wxtm-bridge-backend-api'
 import i18next, { changeLanguage } from 'i18next'
 import { parseTheme, Theme } from '@/types/app'
-import { SupportedChain, supportedChains } from '@/utils/networksConfig'
 
 const ETHEREUM_NODES_FETCH_TIMEOUT_MS = 5000
 
@@ -19,11 +18,7 @@ interface State {
   ethereumNodes: PublicEthereumNodeRespDTO[]
 }
 
-interface Actions {
-  getSupportedChains: () => SupportedChain[]
-}
-
-type AppStoreState = State & Actions
+type AppStoreState = State
 
 const initialState: State = {
   language: 'en',
@@ -64,12 +59,8 @@ const fetchEthereumNodes = async (): Promise<PublicEthereumNodeRespDTO[]> => {
   }
 }
 
-const useAppStore = create<AppStoreState>()((_, get) => ({
+const useAppStore = create<AppStoreState>()(() => ({
   ...initialState,
-  getSupportedChains: () => {
-    const isMainNet = get().isMainNet
-    return isMainNet ? supportedChains.filter((c) => c.id === 1) : supportedChains.filter((c) => c.id !== 1)
-  },
 }))
 
 export const setAppConfig = async () => {
