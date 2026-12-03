@@ -124,7 +124,8 @@ beforeEach(() => {
   useModalStore.setState({ isModalOpen: false })
   mocks.getOotleRemainingDailyLimit.mockResolvedValue('1000000000000')
   mocks.refreshOotleRegistry.mockResolvedValue([ASSET])
-  useBridgeStore.setState({ bridgeError: '', unwrapTxHash: '', exceededDailyLimit: false })
+  // Base Sepolia is supported only as a wTARI chain, through its Ootle asset
+  useBridgeStore.setState({ bridgeError: '', unwrapTxHash: '', exceededDailyLimit: false, ootleAssets: [ASSET] })
   useTariAccountStore.setState({ ongoingBridgeTx: undefined })
   useAppStore.setState({ network: 'esmeralda' })
 })
@@ -434,8 +435,9 @@ describe('useBridgeToTari chain and amount checks (SEC-28)', () => {
 
   it('does not sign on a testnet chain when Universe is on mainnet', async () => {
     useAppStore.setState({ network: 'mainnet' })
-    // a limit banner left from an earlier unwrap must not stand in for this error
-    useBridgeStore.setState({ exceededDailyLimit: true })
+    // a limit banner left from an earlier unwrap must not stand in for this error; on mainnet the Ootle
+    // assets hold no testnet chain
+    useBridgeStore.setState({ exceededDailyLimit: true, ootleAssets: [] })
     expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1', ME, DEST)).toBe(false)
     expect(useBridgeStore.getState().bridgeError).toBe('chain_not_supported')
     expect(useBridgeStore.getState().exceededDailyLimit).toBe(false)
