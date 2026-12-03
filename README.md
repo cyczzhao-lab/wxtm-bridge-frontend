@@ -17,7 +17,7 @@ If the bundle is ever hosted on the web, serve it with `Content-Security-Policy:
 
 ## Release archives
 
-A `v<major>.<minor>.<patch>` tag builds `bridge-v<version>.zip` with a `.sha256` next to it and a build provenance attestation (`gh attestation verify bridge-v<version>.zip --repo tari-project/wxtm-bridge-frontend`). Tari Universe checks only the `.sha256`, fetched from the same place as the zip; checking the attestation there is a follow-up.
+A `v<major>.<minor>.<patch>` or `v<major>.<minor>.<patch>-pre.<n>` tag builds `bridge-v<version>.zip` with a `.sha256` next to it and a build provenance attestation (`gh attestation verify bridge-v<version>.zip --repo tari-project/wxtm-bridge-frontend`). Tari Universe checks only the `.sha256`, fetched from the same place as the zip; checking the attestation there is a follow-up.
 
 ## Contract addresses and ABIs
 
