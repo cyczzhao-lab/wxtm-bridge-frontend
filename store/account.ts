@@ -13,6 +13,7 @@ import { OOTLE_COLD_ACCOUNT_ADDRESSES } from '@/config/bridge-addresses'
 import { parseBaseUnits } from '@/utils/parse-wxtm-token-amount'
 import { keyedByReference } from '@/utils/ootle-wrap-reference'
 import { errorSummary } from '@/utils/error-summary'
+import { byNewestCreatedAt } from '@/utils/transaction'
 
 interface TariL1WalletStoreState {
   tariAccount?: AccountData
@@ -269,7 +270,7 @@ export const setCombinedBridgeTxs = (wrapTxs: BackendBridgeTransaction[], unwrap
   const combined: CombinedBridgeTransaction[] = [
     ...wrapTxs.map((tx) => ({ ...tx, type: 'wrap' as const })),
     ...unwrapTxs.map((tx) => ({ ...tx, type: 'unwrap' as const })),
-  ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+  ].sort(byNewestCreatedAt)
 
   useTariAccountStore.setState({
     combinedBridgeTxs: combined,

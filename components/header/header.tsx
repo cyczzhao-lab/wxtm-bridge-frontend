@@ -65,7 +65,7 @@ export const Header = () => {
         {exampleItem && (
           <div className="w-[308px] h-[48px] cursor-pointer" onClick={handleDisplayTransaction}>
             <BridgeHistoryListItem
-              key={exampleItem.createdAt}
+              key={`${exampleItem.type}-${exampleItem.paymentId}`}
               item={exampleItem}
               index={0}
               itemIsNew={true}

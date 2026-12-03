@@ -109,3 +109,12 @@ export function getWrapModalTitle(
       }
   }
 }
+
+const createdAtTime = (tx: { createdAt: string }) => {
+  const time = new Date(tx.createdAt).getTime()
+  return isNaN(time) ? -Infinity : time
+}
+
+// Newest first; a missing or malformed createdAt sorts last instead of breaking the order.
+export const byNewestCreatedAt = (a: { createdAt: string }, b: { createdAt: string }) =>
+  createdAtTime(b) - createdAtTime(a) || 0

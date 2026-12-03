@@ -15,6 +15,7 @@ import { OngoingUserTransaction } from '@/types/tapplet'
 import { isSameTransaction, keyedByReference } from '@/utils/ootle-wrap-reference'
 import { loadOotleWrapCapabilities } from '@/utils/ootle-wrap-capabilities'
 import { errorSummary } from '@/utils/error-summary'
+import { byNewestCreatedAt } from '@/utils/transaction'
 import useAppStore from '@/store/app'
 import { BackendBridgeTransaction, BackendUnwrapTransaction, CombinedBridgeTransaction } from '@/types/transactions'
 import {
@@ -200,11 +201,7 @@ export const useBridgeTransaction = () => {
         ...unwrapTransactions.map((tx) => ({ ...tx, type: 'unwrap' as const })),
       ]
 
-      combinedTransactions.sort((a, b) => {
-        const dateA = new Date(a.createdAt).getTime()
-        const dateB = new Date(b.createdAt).getTime()
-        return dateB - dateA // Sort descending by date
-      })
+      combinedTransactions.sort(byNewestCreatedAt)
     }
 
     if (Array.isArray(combinedTransactions) && combinedTransactions.length > 0) {
