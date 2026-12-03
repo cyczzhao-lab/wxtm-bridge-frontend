@@ -73,7 +73,8 @@
   "to": "do",
   "chain_retiring": "{{token}} on {{chain}} is being retired. Redeem it before support ends.",
   "invalid_evm_address": "The destination is not a valid EVM address.",
-  "invalid_ootle_address": "The destination is not a valid Ootle address for this network.",
+  "invalid_ootle_address": "Adres docelowy nie jest prawidłowym adresem Ootle w tej sieci.",
+  "invalid_amount": "Wpisz kwotę z maksymalnie 6 miejscami po przecinku. Żadne tokeny nie zostały spalone.",
   "official_token_address": "Official {{token}} Token Address",
   "ootle_no_peg_out": "wTARI is redeemable for Ootle TARI only.",
   "ootle_too_many_open_wraps": "Too many wraps are already pending from this connection. Wait for them to finish before starting a new one.",
@@ -87,5 +88,10 @@
   "ootle_wrap_dismiss": "Stop waiting for this deposit",
   "ootle_wrap_fee_only": "Your TARI deposit was not accepted: only the network fee was deducted, the amount stayed in your Ootle wallet.",
   "wrap_unconfirmed": "We could not confirm that your deposit was sent. Check your transaction history before trying again.",
-  "ootle_wrap_maybe_sent": "We could not tell whether your TARI deposit was sent. Check your Ootle wallet history before dismissing this or trying again."
+  "ootle_wrap_maybe_sent": "We could not tell whether your TARI deposit was sent. Check your Ootle wallet history before dismissing this or trying again.",
+  "unwrap_failed_message": "Nie udało się potwierdzić żądania odwinięcia. Przed ponowną próbą sprawdź, czy w historii portfela {{chain}} znajduje się transakcja {{evmToken}}.",
+  "unwrap_paused": "Odwijanie wTARI jest wstrzymane. Spróbuj ponownie później. Żadne tokeny nie zostały spalone.",
+  "unwrap_minimum_amount": "Minimalna kwota odwijania wTARI to 1000 tokenów. Żadne tokeny nie zostały spalone.",
+  "unwrap_cancelled": "Anulowano żądanie. Żadne tokeny nie zostały spalone.",
+  "unwrap_not_started": "Nie udało się rozpocząć odwijania. Żadna transakcja nie została wysłana i żadne tokeny nie zostały spalone. Spróbuj ponownie."
 }

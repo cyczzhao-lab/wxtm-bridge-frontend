@@ -73,7 +73,8 @@
   "to": "an",
   "chain_retiring": "{{token}} on {{chain}} is being retired. Redeem it before support ends.",
   "invalid_evm_address": "The destination is not a valid EVM address.",
-  "invalid_ootle_address": "The destination is not a valid Ootle address for this network.",
+  "invalid_ootle_address": "Die Zieladresse ist keine gültige Ootle-Adresse für dieses Netzwerk.",
+  "invalid_amount": "Gib einen Betrag mit höchstens 6 Nachkommastellen ein. Es wurden keine Token verbrannt.",
   "official_token_address": "Official {{token}} Token Address",
   "ootle_no_peg_out": "wTARI is redeemable for Ootle TARI only.",
   "ootle_too_many_open_wraps": "Too many wraps are already pending from this connection. Wait for them to finish before starting a new one.",
@@ -87,5 +88,10 @@
   "ootle_wrap_dismiss": "Stop waiting for this deposit",
   "ootle_wrap_fee_only": "Your TARI deposit was not accepted: only the network fee was deducted, the amount stayed in your Ootle wallet.",
   "wrap_unconfirmed": "We could not confirm that your deposit was sent. Check your transaction history before trying again.",
-  "ootle_wrap_maybe_sent": "We could not tell whether your TARI deposit was sent. Check your Ootle wallet history before dismissing this or trying again."
+  "ootle_wrap_maybe_sent": "We could not tell whether your TARI deposit was sent. Check your Ootle wallet history before dismissing this or trying again.",
+  "unwrap_failed_message": "Wir konnten deine Anfrage zum Entpacken nicht bestätigen. Prüfe vor einem erneuten Versuch, ob in deiner {{chain}}-Wallet eine {{evmToken}}-Transaktion zu sehen ist.",
+  "unwrap_paused": "Das Entpacken von wTARI ist pausiert. Bitte versuche es später erneut. Es wurden keine Token verbrannt.",
+  "unwrap_minimum_amount": "Der Mindestbetrag zum Entpacken von wTARI beträgt 1000 Token. Es wurden keine Token verbrannt.",
+  "unwrap_cancelled": "Du hast die Anfrage abgebrochen. Es wurden keine Token verbrannt.",
+  "unwrap_not_started": "Wir konnten das Entpacken nicht starten. Es wurde keine Transaktion gesendet und es wurden keine Token verbrannt. Bitte versuche es erneut."
 }

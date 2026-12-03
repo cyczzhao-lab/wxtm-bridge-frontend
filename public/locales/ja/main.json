@@ -73,7 +73,8 @@
   "to": "に",
   "chain_retiring": "{{token}} on {{chain}} is being retired. Redeem it before support ends.",
   "invalid_evm_address": "The destination is not a valid EVM address.",
-  "invalid_ootle_address": "The destination is not a valid Ootle address for this network.",
+  "invalid_ootle_address": "宛先アドレスはこのネットワークで有効な Ootle アドレスではありません。",
+  "invalid_amount": "小数点以下6桁以内の金額を入力してください。トークンはバーンされていません。",
   "official_token_address": "Official {{token}} Token Address",
   "ootle_no_peg_out": "wTARI is redeemable for Ootle TARI only.",
   "ootle_too_many_open_wraps": "Too many wraps are already pending from this connection. Wait for them to finish before starting a new one.",
@@ -87,5 +88,10 @@
   "ootle_wrap_dismiss": "Stop waiting for this deposit",
   "ootle_wrap_fee_only": "Your TARI deposit was not accepted: only the network fee was deducted, the amount stayed in your Ootle wallet.",
   "wrap_unconfirmed": "We could not confirm that your deposit was sent. Check your transaction history before trying again.",
-  "ootle_wrap_maybe_sent": "We could not tell whether your TARI deposit was sent. Check your Ootle wallet history before dismissing this or trying again."
+  "ootle_wrap_maybe_sent": "We could not tell whether your TARI deposit was sent. Check your Ootle wallet history before dismissing this or trying again.",
+  "unwrap_failed_message": "アンラップのリクエストを確認できませんでした。再試行する前に、{{chain}} ウォレットの履歴に {{evmToken}} の取引があるか確認してください。",
+  "unwrap_paused": "wTARI のアンラップは一時停止中です。後でもう一度お試しください。トークンはバーンされていません。",
+  "unwrap_minimum_amount": "wTARI のアンラップの最小数量は 1000 トークンです。トークンはバーンされていません。",
+  "unwrap_cancelled": "リクエストをキャンセルしました。トークンはバーンされていません。",
+  "unwrap_not_started": "アンラップを開始できませんでした。トランザクションは送信されておらず、トークンはバーンされていません。もう一度お試しください。"
 }
