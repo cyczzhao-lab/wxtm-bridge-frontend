@@ -91,5 +91,7 @@
   "ootle_wrap_maybe_sent": "We could not tell whether your TARI deposit was sent. Check your Ootle wallet history before dismissing this or trying again.",
   "unwrap_failed_message": "Не удалось подтвердить запрос на развёртывание. Перед повторной попыткой проверьте, есть ли транзакция с {{evmToken}} в истории кошелька {{chain}}.",
   "unwrap_paused": "Развёртывание wTARI приостановлено. Повторите попытку позже. Токены не были сожжены.",
-  "unwrap_minimum_amount": "Минимальная сумма развёртывания wTARI составляет 1000 токенов. Токены не были сожжены."
+  "unwrap_minimum_amount": "Минимальная сумма развёртывания wTARI составляет 1000 токенов. Токены не были сожжены.",
+  "unwrap_cancelled": "Вы отменили запрос. Токены не были сожжены.",
+  "unwrap_not_started": "Не удалось начать развёртывание. Транзакция не была отправлена, токены не были сожжены. Повторите попытку."
 }

@@ -9,13 +9,12 @@ import { wTARIAbi, wTARIBridgeAbi, wXTMAbi, wXTMBridgeAbi } from '@/contracts/ab
 import { type Config, useConfig, useConnection, useReadContract, useSwitchChain, useWriteContract } from 'wagmi'
 import { getPublicClient, getWalletClient } from 'wagmi/actions'
 import {
-  type Abi,
+  BaseError,
   ContractFunctionRevertedError,
-  decodeErrorResult,
-  type Hex,
   parseEther,
   type ReplacementReason,
   TransactionReceiptNotFoundError,
+  UserRejectedRequestError,
 } from 'viem'
 import i18next from 'i18next'
 import {
@@ -43,28 +42,21 @@ import { KNOWN_EVM_CHAINS } from '@/utils/evm-chains'
 import { setIsModalOpen, setModalStep } from '@/store/modal'
 import { errorSummary } from '@/utils/error-summary'
 
-// The generated ABI predates these wTARI bridge errors.
+// wTARIBridge does not have EnforcedPause or InvalidAmountPrecision yet (SEC-53 A.1/A.4 plans them).
+// Remove these entries once the ABI is re-synced after SEC-53.
 const wtariUnwrapErrors = [
   { type: 'error', name: 'EnforcedPause', inputs: [] },
   { type: 'error', name: 'InvalidAmountPrecision', inputs: [] },
 ] as const
 
-function unwrapRevertName(error: unknown, abi: Abi): string | undefined {
-  const seen = new Set<unknown>()
-  while (error && typeof error === 'object' && !seen.has(error)) {
-    seen.add(error)
-    const raw = error instanceof ContractFunctionRevertedError ? error.raw : 'data' in error ? error.data : undefined
-    const data = raw && typeof raw === 'object' && 'data' in raw ? raw.data : raw
-    // The errors shown to users have no arguments, so their payload is just the selector.
-    if (typeof data === 'string' && /^0x[0-9a-f]{8}$/i.test(data)) {
-      try {
-        return decodeErrorResult({ abi, data: data.toLowerCase() as Hex }).errorName
-      } catch {
-        // Unknown selectors use the generic failure message.
-      }
-    }
-    error = 'cause' in error ? error.cause : undefined
-  }
+// viem wraps a wallet's 4001 (and WalletConnect's 5000) in UserRejectedRequestError.
+const isUserRejection = (e: unknown) =>
+  e instanceof BaseError && !!e.walk((x) => x instanceof UserRejectedRequestError)
+
+// viem decodes the revert against the ABI passed to writeContract.
+const unwrapRevertName = (e: unknown) => {
+  const revert = e instanceof BaseError ? e.walk((x) => x instanceof ContractFunctionRevertedError) : undefined
+  return revert instanceof ContractFunctionRevertedError ? revert.data?.errorName : undefined
 }
 
 export const useBridgeToTari = (ethAddress: `0x${string}`, asset: AssetConfig) => {
@@ -226,7 +218,6 @@ export const useBridgeToTari = (ethAddress: `0x${string}`, asset: AssetConfig) =
     const validBefore = BigInt(Math.floor(Date.now() / 1000) + 3600) // 1 hour
     const authNonce = ethers.utils.hexlify(ethers.utils.randomBytes(32)) as `0x${string}`
 
-    const genericFailure = () => t('unwrap_failed_message', { evmToken: asset.evmToken, chain: asset.chainName })
     let signature: Awaited<ReturnType<typeof generateAuthorizationSignature>>
     try {
       signature = await generateAuthorizationSignature(
@@ -248,9 +239,12 @@ export const useBridgeToTari = (ethAddress: `0x${string}`, asset: AssetConfig) =
           return false
         }
       }
-    } catch {
-      console.error('[ TAPPLET-BRIDGE ] Unwrap preparation failed')
-      if (!useBridgeStore.getState().bridgeError) setBridgeError(genericFailure())
+    } catch (e) {
+      console.error(`[ TAPPLET-BRIDGE ] Unwrap preparation failed: ${errorSummary(e)}`)
+      // No transaction exists yet, so there is nothing to look for in the wallet.
+      if (!useBridgeStore.getState().bridgeError) {
+        setBridgeError(t(isUserRejection(e) ? 'unwrap_cancelled' : 'unwrap_not_started'))
+      }
       return false
     }
 
@@ -266,7 +260,13 @@ export const useBridgeToTari = (ethAddress: `0x${string}`, asset: AssetConfig) =
         chainId,
       })
     } catch (e) {
-      const name = asset.kind === 'ootle' ? unwrapRevertName(e, writeAbi) : undefined
+      const revert = unwrapRevertName(e)
+      console.error(`[ TAPPLET-BRIDGE ] Unwrap not submitted: ${errorSummary(e)}${revert ? ` (${revert})` : ''}`)
+      if (isUserRejection(e)) {
+        setBridgeError(t('unwrap_cancelled'))
+        return false
+      }
+      const name = asset.kind === 'ootle' ? revert : undefined
       const messages = {
         EnforcedPause: 'unwrap_paused',
         InvalidTargetTariAddress: 'invalid_ootle_address',
@@ -274,8 +274,9 @@ export const useBridgeToTari = (ethAddress: `0x${string}`, asset: AssetConfig) =
         InsufficientAmount: 'unwrap_minimum_amount',
       } as const
       const message = name && Object.hasOwn(messages, name) ? messages[name as keyof typeof messages] : undefined
-      console.error('[ TAPPLET-BRIDGE ] Unwrap submission failed', message ?? 'unknown error')
-      setBridgeError(message ? t(message) : genericFailure())
+      setBridgeError(
+        message ? t(message) : t('unwrap_failed_message', { evmToken: asset.evmToken, chain: asset.chainName }),
+      )
       return false
     }
 

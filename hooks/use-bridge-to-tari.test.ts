@@ -6,8 +6,11 @@ import {
   BaseError,
   ContractFunctionRevertedError,
   encodeErrorResult,
+  getContractError,
   parseEther,
+  RpcRequestError,
   TransactionReceiptNotFoundError,
+  UserRejectedRequestError,
 } from 'viem'
 import en from '@/public/locales/en/main.json'
 import { arbitrumSepolia, baseSepolia, sepolia } from 'viem/chains'
@@ -481,16 +484,22 @@ describe('useBridgeToTari pre-submission reverts (SEC-53)', () => {
     ['InsufficientAmount', 'unwrap_minimum_amount', /1000/],
   ] as const
 
-  describe.each(['decoded', 'raw', 'nested raw', 'uppercase raw'] as const)('%s revert', (format) => {
+  // What viem's writeContract throws for a node's revert: the RPC error run through getContractError with
+  // the ABI the hook passed, so the hand-added errors must be in that ABI to decode.
+  const rejectWriteWithRevert = (data: unknown) =>
+    mocks.writeContract.mockImplementation(async ({ abi, address, args, functionName }) => {
+      const rpcError = new RpcRequestError({
+        body: {},
+        error: { code: 3, message: 'execution reverted', data },
+        url: 'http://rpc.invalid',
+      })
+      throw getContractError(rpcError, { abi, address, args, functionName })
+    })
+
+  describe.each(['plain', 'nested'] as const)('revert with %s RPC data', (format) => {
     it.each(cases)('test_%s_wtari_shows_message_without_recording_burn', async (name, key, message) => {
-      const abi = [{ type: 'error', name, inputs: [] }] as const
-      const selector = encodeErrorResult({ abi, errorName: name })
-      const data = format === 'uppercase raw' ? (`0x${selector.slice(2).toUpperCase()}` as const) : selector
-      const cause =
-        format === 'decoded'
-          ? new ContractFunctionRevertedError({ abi, data, functionName: 'bridgeToTariWithAuthorization' })
-          : Object.assign(new Error('RPC revert'), { data: format === 'nested raw' ? { data } : data })
-      mocks.writeContract.mockRejectedValue(new BaseError('write failed', { cause }))
+      const data = encodeErrorResult({ abi: [{ type: 'error', name, inputs: [] }] as const, errorName: name })
+      rejectWriteWithRevert(format === 'nested' ? { data } : data)
       expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1000', ME, DEST)).toBe(false)
       expect(useBridgeStore.getState()).toMatchObject({ bridgeError: key, unwrapTxHash: '' })
       expect(en[key]).toMatch(message)
@@ -498,25 +507,22 @@ describe('useBridgeToTari pre-submission reverts (SEC-53)', () => {
       expect(useTariAccountStore.getState().ongoingBridgeTx).toBeUndefined()
       expect(hasUnconfirmedBurn()).toBe(false)
       expect(mocks.waitForTransactionReceipt).not.toHaveBeenCalled()
+      expect(console.error).toHaveBeenCalledWith(
+        `[ TAPPLET-BRIDGE ] Unwrap not submitted: The contract function "bridgeToTariWithAuthorization" reverted. (${name})`,
+      )
     })
   })
 
-  const pauseSelector = encodeErrorResult({ abi: [{ type: 'error', name: 'EnforcedPause', inputs: [] }] })
-  it.each(['0x12345678', `${pauseSelector}00`])(
-    'shows the generic failure for unknown or malformed revert data %s',
-    async (data) => {
-      useBridgeStore.setState({ bridgeError: 'stale previous failure' })
-      mocks.writeContract.mockRejectedValue(
-        new BaseError('write failed', { cause: Object.assign(new Error('RPC revert'), { data }) }),
-      )
-      expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1000', ME, DEST)).toBe(false)
-      expect(useBridgeStore.getState()).toMatchObject({ bridgeError: 'unwrap_failed_message', unwrapTxHash: '' })
-      expect(setLastOngoingBridgeTx).not.toHaveBeenCalled()
-      expect(mocks.waitForTransactionReceipt).not.toHaveBeenCalled()
-    },
-  )
+  it('shows the generic failure for an unknown revert selector', async () => {
+    useBridgeStore.setState({ bridgeError: 'stale previous failure' })
+    rejectWriteWithRevert('0x12345678')
+    expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1000', ME, DEST)).toBe(false)
+    expect(useBridgeStore.getState()).toMatchObject({ bridgeError: 'unwrap_failed_message', unwrapTxHash: '' })
+    expect(setLastOngoingBridgeTx).not.toHaveBeenCalled()
+    expect(mocks.waitForTransactionReceipt).not.toHaveBeenCalled()
+  })
 
-  it('uses the generic failure when the signature request returns revert-shaped data', async () => {
+  it('says nothing was sent when the signature request fails, even with revert-shaped data', async () => {
     const abi = [{ type: 'error', name: 'EnforcedPause', inputs: [] }] as const
     mocks.signTypedData.mockRejectedValue(
       Object.assign(new Error('Signature request failed'), {
@@ -524,8 +530,47 @@ describe('useBridgeToTari pre-submission reverts (SEC-53)', () => {
       }),
     )
     expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1000', ME, DEST)).toBe(false)
-    expect(useBridgeStore.getState()).toMatchObject({ bridgeError: 'unwrap_failed_message', unwrapTxHash: '' })
+    expect(useBridgeStore.getState()).toMatchObject({ bridgeError: 'unwrap_not_started', unwrapTxHash: '' })
+    expect(en.unwrap_not_started).toMatch(/no transaction was sent/i)
     expect(mocks.writeContract).not.toHaveBeenCalled()
+    expect(console.error).toHaveBeenCalledWith(
+      '[ TAPPLET-BRIDGE ] Unwrap preparation failed: Signature request failed',
+    )
+  })
+
+  // as viem's transport wraps a wallet's 4001
+  const rejection = () =>
+    new BaseError('request failed', {
+      cause: new UserRejectedRequestError(new Error('User rejected the request.')),
+    })
+  const WXTM = { ...ASSET, kind: 'wxtm', chainId: sepolia.id, evmToken: 'wXTM' } as AssetConfig
+
+  it.each([
+    ['wTARI', ASSET, DEST, { name: 'wTARI', version: '1' }],
+    ['wXTM', WXTM, 'tari-address', { name: 'wXTM', version: '7' }],
+  ] as const)('shows the cancel message when the %s signature is rejected', async (_, asset, dest, domain) => {
+    mocks.domain = domain
+    mocks.signTypedData.mockRejectedValue(rejection())
+    expect(await useBridgeToTari(ME, asset).bridgeToTari('1000', ME, dest)).toBe(false)
+    expect(useBridgeStore.getState()).toMatchObject({ bridgeError: 'unwrap_cancelled', unwrapTxHash: '' })
+    expect(en.unwrap_cancelled).toMatch(/cancelled/i)
+    expect(mocks.writeContract).not.toHaveBeenCalled()
+    expect(setLastOngoingBridgeTx).not.toHaveBeenCalled()
+    expect(hasUnconfirmedBurn()).toBe(false)
+  })
+
+  it.each([
+    ['wTARI', ASSET, DEST, { name: 'wTARI', version: '1' }],
+    ['wXTM', WXTM, 'tari-address', { name: 'wXTM', version: '7' }],
+  ] as const)('shows the cancel message when the %s write is rejected', async (_, asset, dest, domain) => {
+    mocks.domain = domain
+    mocks.writeContract.mockRejectedValue(rejection())
+    expect(await useBridgeToTari(ME, asset).bridgeToTari('1000', ME, dest)).toBe(false)
+    expect(useBridgeStore.getState()).toMatchObject({ bridgeError: 'unwrap_cancelled', unwrapTxHash: '' })
+    expect(setLastOngoingBridgeTx).not.toHaveBeenCalled()
+    expect(useTariAccountStore.getState().ongoingBridgeTx).toBeUndefined()
+    expect(hasUnconfirmedBurn()).toBe(false)
+    expect(mocks.waitForTransactionReceipt).not.toHaveBeenCalled()
   })
 
   it('test_wxtm_revert_does_not_show_wtari_message_or_use_wtari_errors', async () => {
@@ -558,6 +603,8 @@ it('test_unwrap_revert_messages_exist_in_each_locale', () => {
       'unwrap_paused',
       'unwrap_minimum_amount',
       'unwrap_failed_message',
+      'unwrap_cancelled',
+      'unwrap_not_started',
     ] as const
     for (const key of keys) {
       expect(locale[key]).toBeTruthy()

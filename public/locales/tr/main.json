@@ -91,5 +91,7 @@
   "ootle_wrap_maybe_sent": "We could not tell whether your TARI deposit was sent. Check your Ootle wallet history before dismissing this or trying again.",
   "unwrap_failed_message": "Açma isteğinizi doğrulayamadık. Tekrar denemeden önce {{chain}} cüzdanınızın işlem geçmişinde bir {{evmToken}} işlemi olup olmadığını kontrol edin.",
   "unwrap_paused": "wTARI açma işlemi duraklatıldı. Lütfen daha sonra tekrar deneyin. Hiçbir token yakılmadı.",
-  "unwrap_minimum_amount": "Minimum wTARI açma tutarı 1000 tokendir. Hiçbir token yakılmadı."
+  "unwrap_minimum_amount": "Minimum wTARI açma tutarı 1000 tokendir. Hiçbir token yakılmadı.",
+  "unwrap_cancelled": "İsteği iptal ettiniz. Hiçbir token yakılmadı.",
+  "unwrap_not_started": "Açma işleminiz başlatılamadı. Hiçbir işlem gönderilmedi ve hiçbir token yakılmadı. Lütfen tekrar deneyin."
 }

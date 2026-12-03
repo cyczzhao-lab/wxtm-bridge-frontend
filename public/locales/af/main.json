@@ -89,5 +89,7 @@
   "ootle_wrap_maybe_sent": "We could not tell whether your TARI deposit was sent. Check your Ootle wallet history before dismissing this or trying again.",
   "unwrap_failed_message": "Ons kon nie jou unwrap-versoek bevestig nie. Gaan jou {{chain}}-beursie se aktiwiteit na vir ’n {{evmToken}}-transaksie voordat jy weer probeer.",
   "unwrap_paused": "Die ontvou van wTARI is onderbreek. Probeer later weer. Geen tokens is verbrand nie.",
-  "unwrap_minimum_amount": "Die minimum bedrag om wTARI te ontvou is 1000 tokens. Geen tokens is verbrand nie."
+  "unwrap_minimum_amount": "Die minimum bedrag om wTARI te ontvou is 1000 tokens. Geen tokens is verbrand nie.",
+  "unwrap_cancelled": "Jy het die versoek gekanselleer. Geen tokens is verbrand nie.",
+  "unwrap_not_started": "Ons kon nie jou ontvou-versoek begin nie. Geen transaksie is gestuur nie en geen tokens is verbrand nie. Probeer asseblief weer."
 }

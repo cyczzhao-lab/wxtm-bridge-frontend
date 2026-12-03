@@ -91,5 +91,7 @@
   "ootle_wrap_maybe_sent": "We could not tell whether your TARI deposit was sent. Check your Ootle wallet history before dismissing this or trying again.",
   "unwrap_failed_message": "我们无法确认你的解包请求。重试前，请在 {{chain}} 钱包的活动记录中查看是否有 {{evmToken}} 交易。",
   "unwrap_paused": "wTARI 解包已暂停。请稍后重试。没有代币被销毁。",
-  "unwrap_minimum_amount": "wTARI 最低解包数量为 1000 个代币。没有代币被销毁。"
+  "unwrap_minimum_amount": "wTARI 最低解包数量为 1000 个代币。没有代币被销毁。",
+  "unwrap_cancelled": "你已取消请求。没有代币被销毁。",
+  "unwrap_not_started": "我们无法开始你的解包。未发送任何交易，也没有代币被销毁。请重试。"
 }

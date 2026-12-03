@@ -91,5 +91,7 @@
   "ootle_wrap_maybe_sent": "We could not tell whether your TARI deposit was sent. Check your Ootle wallet history before dismissing this or trying again.",
   "unwrap_failed_message": "Kami tidak dapat mengonfirmasi permintaan unwrap Anda. Periksa apakah ada transaksi {{evmToken}} di riwayat dompet {{chain}} sebelum mencoba lagi.",
   "unwrap_paused": "Unwrap wTARI sedang dijeda. Silakan coba lagi nanti. Tidak ada token yang dibakar.",
-  "unwrap_minimum_amount": "Jumlah minimum unwrap wTARI adalah 1000 token. Tidak ada token yang dibakar."
+  "unwrap_minimum_amount": "Jumlah minimum unwrap wTARI adalah 1000 token. Tidak ada token yang dibakar.",
+  "unwrap_cancelled": "Anda membatalkan permintaan. Tidak ada token yang dibakar.",
+  "unwrap_not_started": "Kami tidak dapat memulai unwrap Anda. Tidak ada transaksi yang dikirim dan tidak ada token yang dibakar. Silakan coba lagi."
 }

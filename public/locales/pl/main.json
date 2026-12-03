@@ -91,5 +91,7 @@
   "ootle_wrap_maybe_sent": "We could not tell whether your TARI deposit was sent. Check your Ootle wallet history before dismissing this or trying again.",
   "unwrap_failed_message": "Nie udało się potwierdzić żądania odwinięcia. Przed ponowną próbą sprawdź, czy w historii portfela {{chain}} znajduje się transakcja {{evmToken}}.",
   "unwrap_paused": "Odwijanie wTARI jest wstrzymane. Spróbuj ponownie później. Żadne tokeny nie zostały spalone.",
-  "unwrap_minimum_amount": "Minimalna kwota odwijania wTARI to 1000 tokenów. Żadne tokeny nie zostały spalone."
+  "unwrap_minimum_amount": "Minimalna kwota odwijania wTARI to 1000 tokenów. Żadne tokeny nie zostały spalone.",
+  "unwrap_cancelled": "Anulowano żądanie. Żadne tokeny nie zostały spalone.",
+  "unwrap_not_started": "Nie udało się rozpocząć odwijania. Żadna transakcja nie została wysłana i żadne tokeny nie zostały spalone. Spróbuj ponownie."
 }

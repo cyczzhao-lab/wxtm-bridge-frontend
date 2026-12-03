@@ -91,5 +91,7 @@
   "ootle_wrap_maybe_sent": "We could not tell whether your TARI deposit was sent. Check your Ootle wallet history before dismissing this or trying again.",
   "unwrap_failed_message": "Nous n’avons pas pu confirmer votre demande de déballage. Avant de réessayer, vérifiez si une transaction {{evmToken}} figure dans l’historique de votre portefeuille {{chain}}.",
   "unwrap_paused": "Le déballage de wTARI est suspendu. Réessayez plus tard. Aucun jeton n’a été brûlé.",
-  "unwrap_minimum_amount": "Le montant minimum pour déballer des wTARI est de 1000 jetons. Aucun jeton n’a été brûlé."
+  "unwrap_minimum_amount": "Le montant minimum pour déballer des wTARI est de 1000 jetons. Aucun jeton n’a été brûlé.",
+  "unwrap_cancelled": "Vous avez annulé la demande. Aucun jeton n’a été brûlé.",
+  "unwrap_not_started": "Nous n’avons pas pu démarrer le déballage. Aucune transaction n’a été envoyée et aucun jeton n’a été brûlé. Veuillez réessayer."
 }

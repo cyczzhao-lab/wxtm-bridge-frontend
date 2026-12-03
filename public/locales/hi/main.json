@@ -91,5 +91,7 @@
   "ootle_wrap_maybe_sent": "We could not tell whether your TARI deposit was sent. Check your Ootle wallet history before dismissing this or trying again.",
   "unwrap_failed_message": "हम आपके अनरैप अनुरोध की पुष्टि नहीं कर सके। फिर से प्रयास करने से पहले अपने {{chain}} वॉलेट की गतिविधि में {{evmToken}} का लेनदेन देखें।",
   "unwrap_paused": "wTARI अनरैपिंग रुकी हुई है। कृपया बाद में फिर प्रयास करें। कोई टोकन बर्न नहीं हुआ।",
-  "unwrap_minimum_amount": "wTARI अनरैप करने की न्यूनतम राशि 1000 टोकन है। कोई टोकन बर्न नहीं हुआ।"
+  "unwrap_minimum_amount": "wTARI अनरैप करने की न्यूनतम राशि 1000 टोकन है। कोई टोकन बर्न नहीं हुआ।",
+  "unwrap_cancelled": "आपने अनुरोध रद्द कर दिया। कोई टोकन बर्न नहीं हुआ।",
+  "unwrap_not_started": "हम आपकी अनरैपिंग शुरू नहीं कर सके। कोई लेन-देन नहीं भेजा गया और कोई टोकन बर्न नहीं हुआ। कृपया फिर प्रयास करें।"
 }
