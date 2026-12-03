@@ -9,6 +9,12 @@ If you want to learn more and get to know the Tari Bridge better, please **[visi
 ## Environment
 See `.env.example`. `NEXT_PUBLIC_ALLOW_UNIVERSE_DEV_ORIGIN=true` lets a Tari Universe dev build (`pnpm tauri dev`, origin `http://localhost:1420`) frame the bridge; it is read at build time and must not be set for release builds.
 
+## Content Security Policy
+
+`npm run build` ends with `scripts/csp-meta.mjs`, which adds a CSP `<meta>` to every page in `out/`, with the hashes of that build's inline Next scripts. Universe serves the bundle from `http://127.0.0.1:<port>`, so there is no server to send CSP headers, and a meta tag cannot set `frame-ancestors`; the parent-origin check is the framing control there.
+
+If the bundle is ever hosted on the web, serve it with `Content-Security-Policy: frame-ancestors tauri://localhost https://tauri.localhost` (the Universe origins in `config/index.ts`), or do not host it at all.
+
 ## Contract addresses and ABIs
 
 `contracts/abis.ts` and `contracts/deployments.json` are vendored from `tari-project/wxtm-bridge-contracts` (the source commit is recorded in both files). They are the trust anchor that backend chain parameters are checked against in `utils/bridge-route.ts`. To update them, compile the contracts repo and run:

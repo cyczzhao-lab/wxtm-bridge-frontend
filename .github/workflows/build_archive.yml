@@ -56,6 +56,14 @@ jobs:
         run: |
           npm run build
 
+      - name: Check every page has the CSP meta
+        run: |
+          pages=$(find out -name '*.html')
+          [ -n "$pages" ] || { echo "no pages in out/"; exit 1; }
+          for page in $pages; do
+            grep -q 'http-equiv="Content-Security-Policy"' "$page" || { echo "$page has no CSP meta"; exit 1; }
+          done
+
       - name: Check no dev-server origin in the build
         run: |
           if grep -rq 'localhost:1420' out; then
