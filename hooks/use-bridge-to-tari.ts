@@ -8,7 +8,15 @@ import {
 import { wTARIAbi, wTARIBridgeAbi, wXTMAbi, wXTMBridgeAbi } from '@/contracts/abis'
 import { type Config, useConfig, useConnection, useReadContract, useSwitchChain, useWriteContract } from 'wagmi'
 import { getPublicClient, getWalletClient } from 'wagmi/actions'
-import { parseEther, type ReplacementReason, TransactionReceiptNotFoundError } from 'viem'
+import {
+  type Abi,
+  ContractFunctionRevertedError,
+  decodeErrorResult,
+  type Hex,
+  parseEther,
+  type ReplacementReason,
+  TransactionReceiptNotFoundError,
+} from 'viem'
 import i18next from 'i18next'
 import {
   confirmLocalBurn,
@@ -35,6 +43,30 @@ import { KNOWN_EVM_CHAINS } from '@/utils/evm-chains'
 import { setIsModalOpen, setModalStep } from '@/store/modal'
 import { errorSummary } from '@/utils/error-summary'
 
+// The generated ABI predates these wTARI bridge errors.
+const wtariUnwrapErrors = [
+  { type: 'error', name: 'EnforcedPause', inputs: [] },
+  { type: 'error', name: 'InvalidAmountPrecision', inputs: [] },
+] as const
+
+function unwrapRevertName(error: unknown, abi: Abi): string | undefined {
+  const seen = new Set<unknown>()
+  while (error && typeof error === 'object' && !seen.has(error)) {
+    seen.add(error)
+    const raw = error instanceof ContractFunctionRevertedError ? error.raw : 'data' in error ? error.data : undefined
+    const data = raw && typeof raw === 'object' && 'data' in raw ? raw.data : raw
+    // The errors shown to users have no arguments, so their payload is just the selector.
+    if (typeof data === 'string' && /^0x[0-9a-f]{8}$/i.test(data)) {
+      try {
+        return decodeErrorResult({ abi, data: data.toLowerCase() as Hex }).errorName
+      } catch {
+        // Unknown selectors use the generic failure message.
+      }
+    }
+    error = 'cause' in error ? error.cause : undefined
+  }
+}
+
 export const useBridgeToTari = (ethAddress: `0x${string}`, asset: AssetConfig) => {
   const { chainId, tokenAddress, bridgeAddress } = asset
   // eip712Domain and bridgeToTariWithAuthorization are identical across the pairs (contracts/abis.test.ts);
@@ -42,7 +74,11 @@ export const useBridgeToTari = (ethAddress: `0x${string}`, asset: AssetConfig) =
   const tokenAbi = asset.kind === 'ootle' ? wTARIAbi : wXTMAbi
   const bridgeAbi = asset.kind === 'ootle' ? wTARIBridgeAbi : wXTMBridgeAbi
   // The token's errors too, so a revert inside the token (e.g. EIP3009_*, ERC20InsufficientBalance) decodes.
-  const writeAbi = [...bridgeAbi, ...tokenAbi.filter((item) => item.type === 'error')]
+  const writeAbi = [
+    ...bridgeAbi,
+    ...tokenAbi.filter((item) => item.type === 'error'),
+    ...(asset.kind === 'ootle' ? wtariUnwrapErrors : []),
+  ]
   const wagmiConfig = useConfig()
   const { chainId: connectedChainId } = useConnection()
   const { switchChainAsync } = useSwitchChain()
@@ -122,6 +158,7 @@ export const useBridgeToTari = (ethAddress: `0x${string}`, asset: AssetConfig) =
   const bridgeToTari = async (amount: string, ethAddress: `0x${string}`, tariAddress: string) => {
     const t = i18next.getFixedT(null, 'main')
     setUnwrapTxHash('')
+    setBridgeError('')
     // set again below if this unwrap is over the limit; callers read it when this returns false
     setExceededDailyLimit(false)
 
@@ -148,7 +185,7 @@ export const useBridgeToTari = (ethAddress: `0x${string}`, asset: AssetConfig) =
       return false
     }
 
-    // The bridge pays out whole micro units; the wTARI contract does not enforce this yet.
+    // The bridge pays out whole micro units; reject excess precision before signing.
     let value: bigint
     try {
       value = parseEther(amount)
@@ -189,9 +226,10 @@ export const useBridgeToTari = (ethAddress: `0x${string}`, asset: AssetConfig) =
     const validBefore = BigInt(Math.floor(Date.now() / 1000) + 3600) // 1 hour
     const authNonce = ethers.utils.hexlify(ethers.utils.randomBytes(32)) as `0x${string}`
 
-    let txHash: `0x${string}`
+    const genericFailure = () => t('unwrap_failed_message', { evmToken: asset.evmToken, chain: asset.chainName })
+    let signature: Awaited<ReturnType<typeof generateAuthorizationSignature>>
     try {
-      const { v, r, s } = await generateAuthorizationSignature(
+      signature = await generateAuthorizationSignature(
         ethAddress,
         bridgeAddress,
         value,
@@ -210,7 +248,15 @@ export const useBridgeToTari = (ethAddress: `0x${string}`, asset: AssetConfig) =
           return false
         }
       }
+    } catch {
+      console.error('[ TAPPLET-BRIDGE ] Unwrap preparation failed')
+      if (!useBridgeStore.getState().bridgeError) setBridgeError(genericFailure())
+      return false
+    }
 
+    let txHash: `0x${string}`
+    try {
+      const { v, r, s } = signature
       console.debug(`[ TAPPLET-BRIDGE ] Processing bridge to Tari...`)
       txHash = await writeContract({
         address: bridgeAddress,
@@ -220,7 +266,16 @@ export const useBridgeToTari = (ethAddress: `0x${string}`, asset: AssetConfig) =
         chainId,
       })
     } catch (e) {
-      console.error(`[ TAPPLET-BRIDGE ] Unwrap not submitted: ${errorSummary(e)}`)
+      const name = asset.kind === 'ootle' ? unwrapRevertName(e, writeAbi) : undefined
+      const messages = {
+        EnforcedPause: 'unwrap_paused',
+        InvalidTargetTariAddress: 'invalid_ootle_address',
+        InvalidAmountPrecision: 'invalid_amount',
+        InsufficientAmount: 'unwrap_minimum_amount',
+      } as const
+      const message = name && Object.hasOwn(messages, name) ? messages[name as keyof typeof messages] : undefined
+      console.error('[ TAPPLET-BRIDGE ] Unwrap submission failed', message ?? 'unknown error')
+      setBridgeError(message ? t(message) : genericFailure())
       return false
     }
 

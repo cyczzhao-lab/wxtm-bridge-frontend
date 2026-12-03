@@ -73,7 +73,8 @@
   "to": "को",
   "chain_retiring": "{{token}} on {{chain}} is being retired. Redeem it before support ends.",
   "invalid_evm_address": "The destination is not a valid EVM address.",
-  "invalid_ootle_address": "The destination is not a valid Ootle address for this network.",
+  "invalid_ootle_address": "गंतव्य पता इस नेटवर्क के लिए मान्य Ootle पता नहीं है।",
+  "invalid_amount": "अधिकतम 6 दशमलव स्थानों वाली राशि दर्ज करें। कोई टोकन बर्न नहीं हुआ।",
   "official_token_address": "Official {{token}} Token Address",
   "ootle_no_peg_out": "wTARI is redeemable for Ootle TARI only.",
   "ootle_too_many_open_wraps": "Too many wraps are already pending from this connection. Wait for them to finish before starting a new one.",
@@ -87,5 +88,8 @@
   "ootle_wrap_dismiss": "Stop waiting for this deposit",
   "ootle_wrap_fee_only": "Your TARI deposit was not accepted: only the network fee was deducted, the amount stayed in your Ootle wallet.",
   "wrap_unconfirmed": "We could not confirm that your deposit was sent. Check your transaction history before trying again.",
-  "ootle_wrap_maybe_sent": "We could not tell whether your TARI deposit was sent. Check your Ootle wallet history before dismissing this or trying again."
+  "ootle_wrap_maybe_sent": "We could not tell whether your TARI deposit was sent. Check your Ootle wallet history before dismissing this or trying again.",
+  "unwrap_failed_message": "हम आपके अनरैप अनुरोध की पुष्टि नहीं कर सके। फिर से प्रयास करने से पहले अपने {{chain}} वॉलेट की गतिविधि में {{evmToken}} का लेनदेन देखें।",
+  "unwrap_paused": "wTARI अनरैपिंग रुकी हुई है। कृपया बाद में फिर प्रयास करें। कोई टोकन बर्न नहीं हुआ।",
+  "unwrap_minimum_amount": "wTARI अनरैप करने की न्यूनतम राशि 1000 टोकन है। कोई टोकन बर्न नहीं हुआ।"
 }

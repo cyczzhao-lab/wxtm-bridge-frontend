@@ -71,7 +71,8 @@
   "xtm_token": "XTM",
   "chain_retiring": "{{token}} on {{chain}} is being retired. Redeem it before support ends.",
   "invalid_evm_address": "The destination is not a valid EVM address.",
-  "invalid_ootle_address": "The destination is not a valid Ootle address for this network.",
+  "invalid_ootle_address": "Die bestemmingsadres is nie ’n geldige Ootle-adres vir hierdie netwerk nie.",
+  "invalid_amount": "Voer ’n bedrag met hoogstens 6 desimale plekke in. Geen tokens is verbrand nie.",
   "official_token_address": "Official {{token}} Token Address",
   "ootle_no_peg_out": "wTARI is redeemable for Ootle TARI only.",
   "ootle_too_many_open_wraps": "Too many wraps are already pending from this connection. Wait for them to finish before starting a new one.",
@@ -85,5 +86,8 @@
   "ootle_wrap_dismiss": "Stop waiting for this deposit",
   "ootle_wrap_fee_only": "Your TARI deposit was not accepted: only the network fee was deducted, the amount stayed in your Ootle wallet.",
   "wrap_unconfirmed": "We could not confirm that your deposit was sent. Check your transaction history before trying again.",
-  "ootle_wrap_maybe_sent": "We could not tell whether your TARI deposit was sent. Check your Ootle wallet history before dismissing this or trying again."
+  "ootle_wrap_maybe_sent": "We could not tell whether your TARI deposit was sent. Check your Ootle wallet history before dismissing this or trying again.",
+  "unwrap_failed_message": "Ons kon nie jou unwrap-versoek bevestig nie. Gaan jou {{chain}}-beursie se aktiwiteit na vir ’n {{evmToken}}-transaksie voordat jy weer probeer.",
+  "unwrap_paused": "Die ontvou van wTARI is onderbreek. Probeer later weer. Geen tokens is verbrand nie.",
+  "unwrap_minimum_amount": "Die minimum bedrag om wTARI te ontvou is 1000 tokens. Geen tokens is verbrand nie."
 }

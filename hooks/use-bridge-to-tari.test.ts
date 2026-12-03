@@ -1,7 +1,15 @@
 // Drives the real unwrap hook (outside React, wagmi stubbed): the checks before the irreversible burn,
 // and how its outcome is reported once submitted.
+import { readFileSync, readdirSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { parseEther, TransactionReceiptNotFoundError } from 'viem'
+import {
+  BaseError,
+  ContractFunctionRevertedError,
+  encodeErrorResult,
+  parseEther,
+  TransactionReceiptNotFoundError,
+} from 'viem'
+import en from '@/public/locales/en/main.json'
 import { arbitrumSepolia, baseSepolia, sepolia } from 'viem/chains'
 import type { AssetConfig } from '@/utils/bridge-route'
 import type { UserUnwrappedTransactionDTO } from '@tari-project/wxtm-bridge-backend-api'
@@ -16,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   getTransactionCount: vi.fn(),
   getTransactionReceipt: vi.fn(),
   getOotleRemainingDailyLimit: vi.fn(),
+  getRemainingDailyLimit: vi.fn(),
 }))
 
 vi.mock('zustand', async () => {
@@ -71,6 +80,7 @@ vi.mock('@/store/account', async (importOriginal) => {
 vi.mock('@tari-project/wxtm-bridge-backend-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tari-project/wxtm-bridge-backend-api')>()),
   OotleTokensUnwrappedService: { getOotleRemainingDailyLimit: mocks.getOotleRemainingDailyLimit },
+  TokensUnwrappedService: { getRemainingDailyLimit: mocks.getRemainingDailyLimit },
 }))
 
 const { useBridgeStore } = await import('@/store/bridge')
@@ -123,6 +133,7 @@ beforeEach(() => {
   mocks.getTransactionReceipt.mockRejectedValue(new TransactionReceiptNotFoundError({ hash: '0xhash' }))
   useModalStore.setState({ isModalOpen: false })
   mocks.getOotleRemainingDailyLimit.mockResolvedValue('1000000000000')
+  mocks.getRemainingDailyLimit.mockResolvedValue('1000000000000')
   mocks.refreshOotleRegistry.mockResolvedValue([ASSET])
   // Base Sepolia is supported only as a wTARI chain, through its Ootle asset
   useBridgeStore.setState({ bridgeError: '', unwrapTxHash: '', exceededDailyLimit: false, ootleAssets: [ASSET] })
@@ -399,13 +410,22 @@ describe('useBridgeToTari outcome (SEC-28)', () => {
     expect(useTariAccountStore.getState().ongoingBridgeTx).toMatchObject({ transactionHash: '0xfaster' })
   })
 
-  it("decodes the token's errors as well as the bridge's", async () => {
+  it('includes wTARI token and bridge errors in the write ABI', async () => {
     await useBridgeToTari(ME, ASSET).bridgeToTari('1', ME, DEST)
     const { abi } = mocks.writeContract.mock.calls[0][0]
     const errors = abi
       .filter((item: { type: string }) => item.type === 'error')
       .map((item: { name: string }) => item.name)
-    expect(errors).toEqual(expect.arrayContaining(['EIP3009_InvalidSignature', 'ERC20InsufficientBalance']))
+    expect(errors).toEqual(
+      expect.arrayContaining([
+        'EnforcedPause',
+        'InvalidAmountPrecision',
+        'InvalidTargetTariAddress',
+        'InsufficientAmount',
+        'EIP3009_InvalidSignature',
+        'ERC20InsufficientBalance',
+      ]),
+    )
     expect(abi.some((item: { name?: string }) => item.name === 'bridgeToTariWithAuthorization')).toBe(true)
   })
 
@@ -448,5 +468,104 @@ describe('useBridgeToTari chain and amount checks (SEC-28)', () => {
     expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1.0000001', ME, DEST)).toBe(false)
     expect(useBridgeStore.getState().bridgeError).toBe('invalid_amount')
     expect(mocks.signTypedData).not.toHaveBeenCalled()
+    expect(mocks.writeContract).not.toHaveBeenCalled()
+    expect(setLastOngoingBridgeTx).not.toHaveBeenCalled()
   })
+})
+
+describe('useBridgeToTari pre-submission reverts (SEC-53)', () => {
+  const cases = [
+    ['EnforcedPause', 'unwrap_paused', /paused/i],
+    ['InvalidTargetTariAddress', 'invalid_ootle_address', /address/i],
+    ['InvalidAmountPrecision', 'invalid_amount', /6 decimal/i],
+    ['InsufficientAmount', 'unwrap_minimum_amount', /1000/],
+  ] as const
+
+  describe.each(['decoded', 'raw', 'nested raw', 'uppercase raw'] as const)('%s revert', (format) => {
+    it.each(cases)('test_%s_wtari_shows_message_without_recording_burn', async (name, key, message) => {
+      const abi = [{ type: 'error', name, inputs: [] }] as const
+      const selector = encodeErrorResult({ abi, errorName: name })
+      const data = format === 'uppercase raw' ? (`0x${selector.slice(2).toUpperCase()}` as const) : selector
+      const cause =
+        format === 'decoded'
+          ? new ContractFunctionRevertedError({ abi, data, functionName: 'bridgeToTariWithAuthorization' })
+          : Object.assign(new Error('RPC revert'), { data: format === 'nested raw' ? { data } : data })
+      mocks.writeContract.mockRejectedValue(new BaseError('write failed', { cause }))
+      expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1000', ME, DEST)).toBe(false)
+      expect(useBridgeStore.getState()).toMatchObject({ bridgeError: key, unwrapTxHash: '' })
+      expect(en[key]).toMatch(message)
+      expect(setLastOngoingBridgeTx).not.toHaveBeenCalled()
+      expect(useTariAccountStore.getState().ongoingBridgeTx).toBeUndefined()
+      expect(hasUnconfirmedBurn()).toBe(false)
+      expect(mocks.waitForTransactionReceipt).not.toHaveBeenCalled()
+    })
+  })
+
+  const pauseSelector = encodeErrorResult({ abi: [{ type: 'error', name: 'EnforcedPause', inputs: [] }] })
+  it.each(['0x12345678', `${pauseSelector}00`])(
+    'shows the generic failure for unknown or malformed revert data %s',
+    async (data) => {
+      useBridgeStore.setState({ bridgeError: 'stale previous failure' })
+      mocks.writeContract.mockRejectedValue(
+        new BaseError('write failed', { cause: Object.assign(new Error('RPC revert'), { data }) }),
+      )
+      expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1000', ME, DEST)).toBe(false)
+      expect(useBridgeStore.getState()).toMatchObject({ bridgeError: 'unwrap_failed_message', unwrapTxHash: '' })
+      expect(setLastOngoingBridgeTx).not.toHaveBeenCalled()
+      expect(mocks.waitForTransactionReceipt).not.toHaveBeenCalled()
+    },
+  )
+
+  it('uses the generic failure when the signature request returns revert-shaped data', async () => {
+    const abi = [{ type: 'error', name: 'EnforcedPause', inputs: [] }] as const
+    mocks.signTypedData.mockRejectedValue(
+      Object.assign(new Error('Signature request failed'), {
+        data: encodeErrorResult({ abi }),
+      }),
+    )
+    expect(await useBridgeToTari(ME, ASSET).bridgeToTari('1000', ME, DEST)).toBe(false)
+    expect(useBridgeStore.getState()).toMatchObject({ bridgeError: 'unwrap_failed_message', unwrapTxHash: '' })
+    expect(mocks.writeContract).not.toHaveBeenCalled()
+  })
+
+  it('test_wxtm_revert_does_not_show_wtari_message_or_use_wtari_errors', async () => {
+    mocks.domain = { name: 'wXTM', version: '7' }
+    const asset = { ...ASSET, kind: 'wxtm', chainId: sepolia.id, evmToken: 'wXTM' } as AssetConfig
+    const abi = [{ type: 'error', name: 'InvalidTargetTariAddress', inputs: [] }] as const
+    mocks.writeContract.mockRejectedValue(
+      new BaseError('write failed', {
+        cause: new ContractFunctionRevertedError({
+          abi,
+          data: encodeErrorResult({ abi }),
+          functionName: 'bridgeToTariWithAuthorization',
+        }),
+      }),
+    )
+    expect(await useBridgeToTari(ME, asset).bridgeToTari('1000', ME, 'tari-address')).toBe(false)
+    expect(useBridgeStore.getState().bridgeError).toBe('unwrap_failed_message')
+    const errors = mocks.writeContract.mock.calls[0][0].abi.filter((item: { type: string }) => item.type === 'error')
+    expect(errors.map((item: { name: string }) => item.name)).not.toContain('InvalidTargetTariAddress')
+  })
+})
+
+it('test_unwrap_revert_messages_exist_in_each_locale', () => {
+  const locales = new URL('../public/locales/', import.meta.url)
+  for (const name of readdirSync(locales)) {
+    const locale = JSON.parse(readFileSync(new URL(`${name}/main.json`, locales), 'utf8'))
+    const keys = [
+      'invalid_ootle_address',
+      'invalid_amount',
+      'unwrap_paused',
+      'unwrap_minimum_amount',
+      'unwrap_failed_message',
+    ] as const
+    for (const key of keys) {
+      expect(locale[key]).toBeTruthy()
+      if (name !== 'en') expect(locale[key]).not.toBe(en[key])
+    }
+    expect(locale.invalid_amount).toContain('6')
+    expect(locale.unwrap_minimum_amount).toContain('1000')
+    expect(locale.unwrap_failed_message).toContain('{{chain}}')
+    expect(locale.unwrap_failed_message).toContain('{{evmToken}}')
+  }
 })

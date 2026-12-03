@@ -73,7 +73,8 @@
   "to": "으로",
   "chain_retiring": "{{token}} on {{chain}} is being retired. Redeem it before support ends.",
   "invalid_evm_address": "The destination is not a valid EVM address.",
-  "invalid_ootle_address": "The destination is not a valid Ootle address for this network.",
+  "invalid_ootle_address": "받는 주소가 이 네트워크에서 유효한 Ootle 주소가 아닙니다.",
+  "invalid_amount": "소수점 이하 6자리 이내로 수량을 입력하세요. 소각된 토큰은 없습니다.",
   "official_token_address": "Official {{token}} Token Address",
   "ootle_no_peg_out": "wTARI is redeemable for Ootle TARI only.",
   "ootle_too_many_open_wraps": "Too many wraps are already pending from this connection. Wait for them to finish before starting a new one.",
@@ -87,5 +88,8 @@
   "ootle_wrap_dismiss": "Stop waiting for this deposit",
   "ootle_wrap_fee_only": "Your TARI deposit was not accepted: only the network fee was deducted, the amount stayed in your Ootle wallet.",
   "wrap_unconfirmed": "We could not confirm that your deposit was sent. Check your transaction history before trying again.",
-  "ootle_wrap_maybe_sent": "We could not tell whether your TARI deposit was sent. Check your Ootle wallet history before dismissing this or trying again."
+  "ootle_wrap_maybe_sent": "We could not tell whether your TARI deposit was sent. Check your Ootle wallet history before dismissing this or trying again.",
+  "unwrap_failed_message": "언래핑 요청을 확인할 수 없습니다. 다시 시도하기 전에 {{chain}} 지갑 활동에서 {{evmToken}} 거래가 있는지 확인하세요.",
+  "unwrap_paused": "wTARI 언래핑이 일시 중지되었습니다. 나중에 다시 시도하세요. 소각된 토큰은 없습니다.",
+  "unwrap_minimum_amount": "wTARI 최소 언래핑 수량은 1000 토큰입니다. 소각된 토큰은 없습니다."
 }
