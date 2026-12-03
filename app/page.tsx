@@ -84,7 +84,7 @@ export default function Home() {
       try {
         await getUserBackendBridgeTxs()
       } catch (error) {
-        console.error('[ TAPPLET-BRIDGE ] Failed to get user transactions:', error)
+        console.error('[ TAPPLET-BRIDGE ] Failed to get user transactions:', errorSummary(error))
       }
     }
   }, [getUserBackendBridgeTxs, tariAccount])

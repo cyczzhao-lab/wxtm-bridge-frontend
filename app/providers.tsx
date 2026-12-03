@@ -13,6 +13,7 @@ import useTariSignerStore, { setSigner } from '@/store/signer'
 import { canRunTapplet, getInitConfig } from '@/utils/universe'
 import { config as appConfig } from '@/config'
 import { queryClient } from '@/app/queryClient'
+import { errorSummary } from '@/utils/error-summary'
 
 export const Providers = ({ children }: { children: ReactNode }) => {
   const projectId = useAppStore((s) => s.walletConnectProjectId)
@@ -71,7 +72,7 @@ export const Providers = ({ children }: { children: ReactNode }) => {
             await loadOotleBridge()
           }
         } catch (error) {
-          console.error('[ TAPPLET-BRIDGE ] Failed to set Tari Account:', error)
+          console.error('[ TAPPLET-BRIDGE ] Failed to set Tari Account:', errorSummary(error))
         }
         initializedSignerRef.current = true
       }

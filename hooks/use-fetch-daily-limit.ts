@@ -1,6 +1,7 @@
 import { useCallback } from 'react'
 import { OotleTokensUnwrappedService, TokensUnwrappedService } from '@tari-project/wxtm-bridge-backend-api'
 import { AssetConfig } from '@/utils/bridge-route'
+import { errorSummary } from '@/utils/error-summary'
 
 // The remaining unwrap limit in micro units, undefined when it can't be read.
 export function useFetchDailyLimit(asset: AssetConfig) {
@@ -13,7 +14,7 @@ export function useFetchDailyLimit(asset: AssetConfig) {
           : await TokensUnwrappedService.getRemainingDailyLimit()
       return BigInt(limitMicro)
     } catch (error) {
-      console.error('[ TAPPLET-BRIDGE ] Failed to fetch daily limit:', error)
+      console.error('[ TAPPLET-BRIDGE ] Failed to fetch daily limit:', errorSummary(error))
     }
   }, [kind, chainId])
 }

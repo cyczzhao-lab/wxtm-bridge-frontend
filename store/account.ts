@@ -12,6 +12,7 @@ import { isOotleAddress, isOotleParamsForNetwork, isSameOotleAddress } from '@/u
 import { OOTLE_COLD_ACCOUNT_ADDRESSES } from '@/config/bridge-addresses'
 import { parseBaseUnits } from '@/utils/parse-wxtm-token-amount'
 import { keyedByReference } from '@/utils/ootle-wrap-reference'
+import { errorSummary } from '@/utils/error-summary'
 
 interface TariL1WalletStoreState {
   tariAccount?: AccountData
@@ -67,7 +68,7 @@ export const setTariAccount = async () => {
     const account = await signer.getAccount()
     useTariAccountStore.setState({ tariAccount: { account_id: account.account_id, address: account.address } })
   } catch (error) {
-    console.error('[ TAPPLET-BRIDGE ] error setting the Tari account: ', error)
+    console.error('[ TAPPLET-BRIDGE ] error setting the Tari account: ', errorSummary(error))
   }
 
   try {
@@ -84,7 +85,7 @@ export const setTariAccount = async () => {
     })
 
   } catch (error) {
-    console.error('[ TAPPLET-BRIDGE ] error loading the Tari balance and ongoing bridge tx: ', error)
+    console.error('[ TAPPLET-BRIDGE ] error loading the Tari balance and ongoing bridge tx: ', errorSummary(error))
   }
 }
 
@@ -126,7 +127,7 @@ export const saveUnconfirmedBurn = (evmAddress: string, burn: OngoingUserTransac
   try {
     localStorage.setItem(burnKey(evmAddress), JSON.stringify(burn))
   } catch (error) {
-    console.error('[ TAPPLET-BRIDGE ] Could not save the unconfirmed burn: ', error)
+    console.error('[ TAPPLET-BRIDGE ] Could not save the unconfirmed burn: ', errorSummary(error))
   }
 }
 
@@ -144,7 +145,7 @@ export const forgetUnconfirmedBurn = (...hashes: string[]) => {
       if (!hash || hashes.some((h) => h.toLowerCase() === hash)) localStorage.removeItem(key)
     }
   } catch (error) {
-    console.error('[ TAPPLET-BRIDGE ] Could not clear the saved unconfirmed burn: ', error)
+    console.error('[ TAPPLET-BRIDGE ] Could not clear the saved unconfirmed burn: ', errorSummary(error))
   }
 }
 
@@ -250,7 +251,7 @@ export const getBackendBridgeTxsFromTU = async () => {
     })
     return backendBridgeTxs
   } catch (error) {
-    console.error('[ TAPPLET-BRIDGE ] error getting bridge transactions:', error)
+    console.error('[ TAPPLET-BRIDGE ] error getting bridge transactions:', errorSummary(error))
     return []
   }
 }
@@ -286,7 +287,7 @@ export const refreshOotleBalance = async () => {
     const balance = await getOotleBalance()
     useTariAccountStore.setState({ ootleAvailableBalance: parseBaseUnits(balance.available) })
   } catch (error) {
-    console.error('[ TAPPLET-BRIDGE ] error getting the Ootle balance: ', error)
+    console.error('[ TAPPLET-BRIDGE ] error getting the Ootle balance: ', errorSummary(error))
   }
 }
 
@@ -307,7 +308,7 @@ async function fetchOotleRegistry(): Promise<
   try {
     params = await OotleWrapTokenService.getOotleWrapTokenParams()
   } catch (error) {
-    console.info('[ TAPPLET-BRIDGE ] Ootle bridge not available: ', error)
+    console.info('[ TAPPLET-BRIDGE ] Ootle bridge not available: ', errorSummary(error))
     return undefined
   }
   const network = useAppStore.getState().network
@@ -355,7 +356,7 @@ export const loadOotleBridge = async () => {
     if (error instanceof OotleSignerError && error.code === 'l2_unavailable') {
       setOotleUnavailable(true)
     } else {
-      console.error('[ TAPPLET-BRIDGE ] error getting the Ootle account: ', error)
+      console.error('[ TAPPLET-BRIDGE ] error getting the Ootle account: ', errorSummary(error))
     }
     return
   }

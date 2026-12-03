@@ -121,7 +121,7 @@ async function rejectedBurnsOf(burnerAddress: string | undefined): Promise<Backe
   try {
     return (await ootleUnwrapsOf(burnerAddress)).map(fromOotleUnwrap)
   } catch (error) {
-    console.error('[ TAPPLET-BRIDGE ] failed to get rejected Ootle burns:', error)
+    console.error('[ TAPPLET-BRIDGE ] failed to get rejected Ootle burns:', errorSummary(error))
     return []
   }
 }
@@ -144,7 +144,7 @@ export async function getOotleTransactions(
       unwraps: [...unwraps.map(fromOotleUnwrap), ...rejected],
     }
   } catch (error) {
-    console.error('[ TAPPLET-BRIDGE ] failed to get Ootle transactions:', error)
+    console.error('[ TAPPLET-BRIDGE ] failed to get Ootle transactions:', errorSummary(error))
     return { wraps: [], unwraps: rejected }
   }
 }

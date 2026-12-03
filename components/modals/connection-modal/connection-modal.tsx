@@ -5,6 +5,7 @@ import { Connector, useConnect, useConnectors } from 'wagmi'
 import { IoCloseOutline } from 'react-icons/io5'
 import { ConnectionModalProps } from './connection-modal.types'
 import { useBridgeRoute } from '@/hooks/use-bridge-route'
+import { errorSummary } from '@/utils/error-summary'
 
 const ConnectionModal = ({ closeModalAction }: ConnectionModalProps) => {
   const connectors = useConnectors()
@@ -24,7 +25,7 @@ const ConnectionModal = ({ closeModalAction }: ConnectionModalProps) => {
     try {
       connect({ connector })
     } catch (e) {
-      console.error('WC Connect Error: ', e)
+      console.error('WC Connect Error: ', errorSummary(e))
     }
   }
 

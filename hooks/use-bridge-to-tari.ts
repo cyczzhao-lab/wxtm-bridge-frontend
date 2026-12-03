@@ -33,6 +33,7 @@ import { isOotleAddress } from '@/utils/ootle-address'
 import { EIP712_DOMAINS } from '@/config/bridge-addresses'
 import { KNOWN_EVM_CHAINS } from '@/utils/evm-chains'
 import { setIsModalOpen, setModalStep } from '@/store/modal'
+import { errorSummary } from '@/utils/error-summary'
 
 export const useBridgeToTari = (ethAddress: `0x${string}`, asset: AssetConfig) => {
   const { chainId, tokenAddress, bridgeAddress } = asset
@@ -153,7 +154,7 @@ export const useBridgeToTari = (ethAddress: `0x${string}`, asset: AssetConfig) =
       value = parseEther(amount)
       if (!isWholeMicroUnit(value)) throw new Error('more than 6 decimals')
     } catch (e) {
-      console.error(`[ TAPPLET-BRIDGE ] Invalid unwrap amount ${amount}: ${e}`)
+      console.error(`[ TAPPLET-BRIDGE ] Invalid unwrap amount ${amount}: ${errorSummary(e)}`)
       setBridgeError(t('invalid_amount'))
       return false
     }
@@ -163,7 +164,7 @@ export const useBridgeToTari = (ethAddress: `0x${string}`, asset: AssetConfig) =
     try {
       limitMicro = BigInt(await getRemainingDailyLimit())
     } catch (e) {
-      console.error(`[ TAPPLET-BRIDGE ] Could not read the remaining daily limit: ${e}`)
+      console.error(`[ TAPPLET-BRIDGE ] Could not read the remaining daily limit: ${errorSummary(e)}`)
       setBridgeError(t('daily_limit_check_failed'))
       return false
     }
@@ -178,7 +179,7 @@ export const useBridgeToTari = (ethAddress: `0x${string}`, asset: AssetConfig) =
       try {
         await switchChainAsync({ chainId })
       } catch (e) {
-        console.error(`[ TAPPLET-BRIDGE ] Wallet did not switch to chain ${chainId}: ${e}`)
+        console.error(`[ TAPPLET-BRIDGE ] Wallet did not switch to chain ${chainId}: ${errorSummary(e)}`)
         setBridgeError(t('switch_chain_error', { chain: asset.chainName }))
         return false
       }
@@ -219,7 +220,7 @@ export const useBridgeToTari = (ethAddress: `0x${string}`, asset: AssetConfig) =
         chainId,
       })
     } catch (e) {
-      console.error(`[ TAPPLET-BRIDGE ] Unwrap not submitted: ${e}`)
+      console.error(`[ TAPPLET-BRIDGE ] Unwrap not submitted: ${errorSummary(e)}`)
       return false
     }
 
@@ -246,7 +247,7 @@ export const useBridgeToTari = (ethAddress: `0x${string}`, asset: AssetConfig) =
       setLastOngoingBridgeTx(burn)
       saveUnconfirmedBurn(ethAddress, burn)
     } catch (e) {
-      console.error(`[ TAPPLET-BRIDGE ] Error recording the submitted unwrap: ${e}`)
+      console.error(`[ TAPPLET-BRIDGE ] Error recording the submitted unwrap: ${errorSummary(e)}`)
     }
 
     let settled
@@ -254,7 +255,7 @@ export const useBridgeToTari = (ethAddress: `0x${string}`, asset: AssetConfig) =
       settled = await settleBurn(wagmiConfig, ethAddress, chainId, txHash)
     } catch (e) {
       // Not a failure: the burn may still be mined. Its record stays, and the receipt is watched on.
-      console.error(`[ TAPPLET-BRIDGE ] Could not confirm unwrap ${txHash} yet: ${e}`)
+      console.error(`[ TAPPLET-BRIDGE ] Could not confirm unwrap ${txHash} yet: ${errorSummary(e)}`)
       setBridgeError(t('unwrap_unconfirmed', { chain: asset.chainName }))
       watchBurn(wagmiConfig, ethAddress, chainId, txHash, asset.evmToken)
       return false
@@ -372,7 +373,7 @@ export function watchBurn(
     })
     .catch((e) => {
       const delay = Math.min(5_000 * 2 ** attempt, WATCH_ROUND_MS)
-      console.error(`[ TAPPLET-BRIDGE ] Unwrap ${hash} not settled yet, checking again in ${delay} ms: ${e}`)
+      console.error(`[ TAPPLET-BRIDGE ] Unwrap ${hash} not settled yet, checking again in ${delay} ms: ${errorSummary(e)}`)
       setTimeout(() => watchBurn(wagmiConfig, evmAddress, chainId, hash, token, attempt + 1), delay)
     })
 }
