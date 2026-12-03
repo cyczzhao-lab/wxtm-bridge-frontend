@@ -21,6 +21,7 @@
     "@tari-project/ootle-ts-bindings": "1.64.0",
     "@tari-project/wxtm-bridge-backend-api": "^0.1.73",
     "bech32": "^2.0.0",
+    "emoji-regex": "^9.2.2",
     "ethers": "^5.8.0",
     "i18next": "^26.7.2",
     "i18next-http-backend": "^4.1.2",
@@ -48,5 +49,10 @@
     "tailwindcss": "^4",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12"
+  },
+  "resolutions": {
+    "**/@ethersproject/providers/ws": "^8.23.1",
+    "**/viem/ws": "^8.23.1",
+    "styled-components/postcss": "^8.5.23"
   }
 }
