@@ -7,6 +7,7 @@ name: Release archive
       - '**/*.md'
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-pre.[0-9]+'
     branches:
       - 'build-*'
   schedule:
@@ -108,7 +109,7 @@ jobs:
           # set -xo pipefail
           TS_VERSION=${GITHUB_REF#refs/tags/v}
           # the tag name ends up in file names, the release and S3 paths
-          [[ "$TS_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Not a release tag: $GITHUB_REF"; exit 1; }
+          [[ "$TS_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-pre\.[0-9]+)?$ ]] || { echo "Not a release tag: $GITHUB_REF"; exit 1; }
           echo "TS_VERSION=${TS_VERSION}" >> "$GITHUB_ENV"
           echo "Archive ${TS_FILENAME} too ${TS_FILENAME}-v${TS_VERSION}.zip"
           7z a "${TS_FILENAME}-v${TS_VERSION}.zip" -- *
