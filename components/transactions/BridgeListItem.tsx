@@ -1,4 +1,4 @@
-import { memo, useRef, useState, useEffect } from 'react'
+import { Component, ComponentProps, ReactNode, memo, useRef, useState, useEffect } from 'react'
 import { BridgeBaseItemProps, BridgeHistoryListItemProps } from '@/types/transactions'
 import {
   BlockInfoWrapper,
@@ -291,4 +291,25 @@ const BridgeHistoryListItem = memo(function ListItem({
   )
 })
 
-export { BridgeHistoryListItem }
+// A record that fails to render is left out (React logs the error) instead of blanking the whole list.
+class SkipOnError extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  render() {
+    return this.state.failed ? null : this.props.children
+  }
+}
+
+function SafeBridgeHistoryListItem(props: ComponentProps<typeof BridgeHistoryListItem>) {
+  return (
+    <SkipOnError>
+      <BridgeHistoryListItem {...props} />
+    </SkipOnError>
+  )
+}
+
+export { SafeBridgeHistoryListItem as BridgeHistoryListItem }
