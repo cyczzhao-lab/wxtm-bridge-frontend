@@ -3,6 +3,7 @@ import { utils } from 'ethers'
 
 import { BridgeFees } from './use-bridge-fees.types'
 import { formatTokenAmount } from '@/utils/parse-wxtm-token-amount'
+import { errorSummary } from '@/utils/error-summary'
 
 export const useBridgeFees = (
   tokenAmount: string,
@@ -38,7 +39,7 @@ export const useBridgeFees = (
         isOverHighBridgeThreshold,
       }
     } catch (error) {
-      console.error('Could not estimate ETH fees: ', error)
+      console.error('Could not estimate ETH fees: ', errorSummary(error))
 
       return {
         feeAmount: '0',

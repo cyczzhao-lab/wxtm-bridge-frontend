@@ -29,6 +29,7 @@ import { hasUnconfirmedBurn, setLastOngoingBridgeTx, useTariAccountStore } from 
 import useAppStore from '@/store/app'
 import { TARI_COLD_WALLET_ADDRESSES } from '@/config/bridge-addresses'
 import { isSameTariAddress } from '@/utils/tari-address'
+import { errorSummary } from '@/utils/error-summary'
 
 export const useBridgeToEthereum = () => {
   const createTransaction = useMutation({
@@ -103,7 +104,6 @@ export const useBridgeToEthereum = () => {
       showModal: true,
       type: 'wrap',
     })
-    console.debug('[ TAPPLET-BRIDGE ] created tx with id: ', paymentId)
 
     // add this line to store ongoing tx also in the TU to check on tapplet reload
     // if any previous tx was finished with success/fail status to display it to a user;
@@ -139,7 +139,7 @@ export const useBridgeToEthereum = () => {
     } catch (error) {
       if (error instanceof SignerRefusedError) {
         // Universe rejected the request before sending, so nothing left the wallet.
-        console.error('[ TAPPLET-BRIDGE ] send one sided refused: ', error)
+        console.error('[ TAPPLET-BRIDGE ] send one sided refused: ', errorSummary(error))
         setBridgeError(i18next.getFixedT(null, 'main')('wrap_send_failed'))
         await removeStoredWrap(signer, paymentId)
         setLastOngoingBridgeTx({
@@ -155,7 +155,7 @@ export const useBridgeToEthereum = () => {
         return
       }
       // A timeout, false or resultError: Universe may still have sent it, so ask the user to check first
-      console.error('[ TAPPLET-BRIDGE ] send one sided unconfirmed: ', error)
+      console.error('[ TAPPLET-BRIDGE ] send one sided unconfirmed: ', errorSummary(error))
       setUnconfirmedError(i18next.getFixedT(null, 'main')('wrap_unconfirmed'), paymentId)
       const ongoing = useTariAccountStore.getState().ongoingBridgeTx
       if (ongoing) setLastOngoingBridgeTx({ ...ongoing, showModal: true })

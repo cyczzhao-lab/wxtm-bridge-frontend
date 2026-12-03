@@ -166,12 +166,12 @@ export const useBridgeOotleToEvm = () => {
     }
 
     if (outcome === 'pending') {
-      console.warn(`[ TAPPLET-BRIDGE ] Ootle deposit ${tx.paymentId} still ${status}`)
+      console.warn(`[ TAPPLET-BRIDGE ] Ootle deposit still ${status}`)
       showWrapUnconfirmed(tx)
       return
     }
     if (outcome === 'failed' || outcome === 'fee_only') {
-      console.error(`[ TAPPLET-BRIDGE ] Ootle deposit ${tx.paymentId} ended as ${status}`)
+      console.error(`[ TAPPLET-BRIDGE ] Ootle deposit ended as ${status}`)
       // The wrap is dead: drop its record (and clientToken) from TU so it no longer blocks new bridges.
       clearOotleWrapToResume()
       await removeStoredWrap(signer, tx.paymentId)
@@ -190,7 +190,7 @@ export const useBridgeOotleToEvm = () => {
       const alreadySent =
         error instanceof ApiError && error.status === 400 && error.body?.message === TRANSACTION_STATUS_INCORRECT
       if (!alreadySent) throw error
-      console.info('[ TAPPLET-BRIDGE ] Ootle wrap already past tokens-sent: ', tx.paymentId)
+      console.info('[ TAPPLET-BRIDGE ] Ootle wrap already past tokens-sent')
     }
 
     // Confirmed: new bridges may start while the follow-ups (e.g. a wallet prompt) run.
@@ -348,7 +348,6 @@ export const useBridgeOotleToEvm = () => {
         type: 'wrap',
         ootleChainId: asset.chainId,
       })
-      console.debug('[ TAPPLET-BRIDGE ] created Ootle wrap with id: ', paymentId)
 
       // Stored in TU before the deposit, so the clientToken survives whatever happens to the send.
       // Never replaces another wrap's clientToken.

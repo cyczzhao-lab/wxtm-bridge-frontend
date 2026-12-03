@@ -12,6 +12,7 @@ import { keepOotleWrapCapability, removeStoredWrap } from '@/hooks/use-bridge-oo
 import { getTransactionLabels } from '@/utils/bridge-route'
 import { buildEtherscanLink } from '@/utils/tariNetwork'
 import { openExternalLink } from '@/utils/universe'
+import { errorSummary } from '@/utils/error-summary'
 
 export const FailedModal = ({
   closeModalAction,
@@ -62,7 +63,7 @@ export const FailedModal = ({
         await signer?.removeOngoingBridgeTx()
       }
     } catch (error) {
-      console.error('[ TAPPLET-BRIDGE ] Could not dismiss the unconfirmed deposit: ', error)
+      console.error('[ TAPPLET-BRIDGE ] Could not dismiss the unconfirmed deposit: ', errorSummary(error))
     }
   }, [closeModalAction, signer, unconfirmedPaymentId])
 

@@ -9,9 +9,12 @@ import {
   UserUnwrappedTransactionDTO,
 } from '@tari-project/wxtm-bridge-backend-api'
 
+// '—' for a missing or malformed backend date, so one bad record can't break the list
 function formatTimeStamp(timestamp: number): string {
+  const date = new Date(timestamp * 1000)
+  if (isNaN(date.getTime())) return '—'
   const appLanguage = useAppStore.getState().language
-  return new Date(timestamp * 1000)?.toLocaleString(appLanguage, {
+  return date.toLocaleString(appLanguage, {
     month: 'short',
     day: '2-digit',
     hourCycle: 'h23',
@@ -22,12 +25,8 @@ function formatTimeStamp(timestamp: number): string {
 
 /** @TODO Refactor createdAt for unwraps into timestamp */
 function formatBridgeDateToTimestamp(date: string): number {
-  //2025-05-28T08:53:02.859Z
-  const dateObj = new Date(date)
-  if (isNaN(dateObj.getTime())) {
-    throw new Error('Invalid date format')
-  }
-  return Math.floor(dateObj.getTime() / 1000) // Convert to seconds
+  //2025-05-28T08:53:02.859Z; NaN when invalid
+  return Math.floor(new Date(date).getTime() / 1000) // Convert to seconds
 }
 
 function getTimestampFromTransaction(

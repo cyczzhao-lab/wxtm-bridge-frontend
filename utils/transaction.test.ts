@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { UserTransactionDTO, UserUnwrappedTransactionDTO } from '@tari-project/wxtm-bridge-backend-api'
 import type { OngoingUserTransaction } from '@/types/tapplet'
-import { getTransactionAmount, isFailedTransaction } from './transaction'
+import { byNewestCreatedAt, getTransactionAmount, isFailedTransaction } from './transaction'
 
 const common = { paymentId: 'p', createdAt: '', destinationAddress: 'd' }
 const wrap = {
@@ -45,5 +45,22 @@ describe('isFailedTransaction (C23)', () => {
     expect(isFailedTransaction({ type: 'unwrap', status: UserUnwrappedTransactionDTO.status.PROCESSING })).toBe(false)
     expect(isFailedTransaction({ type: 'wrap', status: UserTransactionDTO.status.SUCCESS })).toBe(false)
     expect(isFailedTransaction(undefined)).toBe(false)
+  })
+})
+
+describe('byNewestCreatedAt', () => {
+  it('sorts newest first and malformed dates last', () => {
+    const txs = [
+      { createdAt: 'garbage' },
+      { createdAt: '2026-01-01T00:00:00Z' },
+      { createdAt: undefined as unknown as string },
+      { createdAt: '2026-02-01T00:00:00Z' },
+    ]
+    expect(txs.sort(byNewestCreatedAt).map((tx) => tx.createdAt)).toEqual([
+      '2026-02-01T00:00:00Z',
+      '2026-01-01T00:00:00Z',
+      'garbage',
+      undefined,
+    ])
   })
 })

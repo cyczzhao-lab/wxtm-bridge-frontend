@@ -27,7 +27,7 @@ export const TransactionHistory = () => {
       {bridgeTxs?.map((tx, i) => {
         return (
           <BridgeHistoryListItem
-            key={tx.createdAt}
+            key={`${tx.type}-${tx.paymentId || i}`}
             item={tx}
             index={i}
             itemIsNew={i === 0}

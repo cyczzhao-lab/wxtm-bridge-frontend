@@ -15,6 +15,7 @@ import { OngoingUserTransaction } from '@/types/tapplet'
 import { isSameTransaction, keyedByReference } from '@/utils/ootle-wrap-reference'
 import { loadOotleWrapCapabilities } from '@/utils/ootle-wrap-capabilities'
 import { errorSummary } from '@/utils/error-summary'
+import { byNewestCreatedAt, createdAtTime } from '@/utils/transaction'
 import useAppStore from '@/store/app'
 import { BackendBridgeTransaction, BackendUnwrapTransaction, CombinedBridgeTransaction } from '@/types/transactions'
 import {
@@ -121,7 +122,7 @@ async function rejectedBurnsOf(burnerAddress: string | undefined): Promise<Backe
   try {
     return (await ootleUnwrapsOf(burnerAddress)).map(fromOotleUnwrap)
   } catch (error) {
-    console.error('[ TAPPLET-BRIDGE ] failed to get rejected Ootle burns:', error)
+    console.error('[ TAPPLET-BRIDGE ] failed to get rejected Ootle burns:', errorSummary(error))
     return []
   }
 }
@@ -144,7 +145,7 @@ export async function getOotleTransactions(
       unwraps: [...unwraps.map(fromOotleUnwrap), ...rejected],
     }
   } catch (error) {
-    console.error('[ TAPPLET-BRIDGE ] failed to get Ootle transactions:', error)
+    console.error('[ TAPPLET-BRIDGE ] failed to get Ootle transactions:', errorSummary(error))
     return { wraps: [], unwraps: rejected }
   }
 }
@@ -160,7 +161,6 @@ export const useBridgeTransaction = () => {
    */
   const getUserBackendBridgeTxs = async (getFromTU = false): Promise<OngoingUserTransaction | null> => {
     const walletAddress = tariAccount?.address
-    console.debug(`[ TAPPLET-BRIDGE ]  tariAccount address =`, walletAddress)
     if (!tariAccount || !walletAddress?.length) return null
 
     console.debug(`[ TAPPLET-BRIDGE ] get txs from ${getFromTU ? 'TU' : 'backend'}`)
@@ -201,11 +201,7 @@ export const useBridgeTransaction = () => {
         ...unwrapTransactions.map((tx) => ({ ...tx, type: 'unwrap' as const })),
       ]
 
-      combinedTransactions.sort((a, b) => {
-        const dateA = new Date(a.createdAt).getTime()
-        const dateB = new Date(b.createdAt).getTime()
-        return dateB - dateA // Sort descending by date
-      })
+      combinedTransactions.sort(byNewestCreatedAt)
     }
 
     if (Array.isArray(combinedTransactions) && combinedTransactions.length > 0) {
@@ -280,8 +276,7 @@ export const useBridgeTransaction = () => {
           isLocalBurn(ongoing) ||
           ((ongoingTransaction.paymentId !== ongoingBridgeTx?.paymentId ||
             ongoingTransaction.status !== ongoingBridgeTx?.status) &&
-            (!ongoingBridgeTx ||
-              new Date(ongoing.createdAt).getTime() > new Date(ongoingBridgeTx?.createdAt).getTime()))
+            (!ongoingBridgeTx || createdAtTime(ongoing) > createdAtTime(ongoingBridgeTx)))
         ) {
           setLastOngoingBridgeTx(ongoingTransaction)
         }

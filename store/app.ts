@@ -3,6 +3,7 @@ import useTariSigner from './signer'
 import { EthereumNodesService, OpenAPI, PublicEthereumNodeRespDTO } from '@tari-project/wxtm-bridge-backend-api'
 import i18next, { changeLanguage } from 'i18next'
 import { parseTheme, Theme } from '@/types/app'
+import { errorSummary } from '@/utils/error-summary'
 
 const ETHEREUM_NODES_FETCH_TIMEOUT_MS = 5000
 
@@ -52,7 +53,7 @@ const fetchEthereumNodes = async (): Promise<PublicEthereumNodeRespDTO[]> => {
     console.info(`[ TAPPLET-BRIDGE ] loaded public ethereum nodes for ${nodes.length} chains`)
     return nodes
   } catch (error) {
-    console.error('[ TAPPLET-BRIDGE ] failed to fetch public ethereum nodes ', error)
+    console.error('[ TAPPLET-BRIDGE ] failed to fetch public ethereum nodes ', errorSummary(error))
     return []
   } finally {
     clearTimeout(timeoutId)
@@ -100,7 +101,7 @@ export const setAppConfig = async () => {
 
     return walletConnectProjectId
   } catch (error) {
-    console.error('[ TAPPLET-BRIDGE ] error setting the Bridge app config ', error)
+    console.error('[ TAPPLET-BRIDGE ] error setting the Bridge app config ', errorSummary(error))
   }
 }
 
@@ -114,7 +115,7 @@ export const setLanguage = async (languageCode: string) => {
       await changeLanguage(languageCode)
     }
   } catch (e) {
-    console.error('Could not set language:', e)
+    console.error('Could not set language:', errorSummary(e))
   }
 }
 

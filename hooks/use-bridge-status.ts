@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { WrapTokenService, GetWrapTokenServiceStatusRespDTO } from '@tari-project/wxtm-bridge-backend-api'
+import { errorSummary } from '@/utils/error-summary'
 
 export const useBridgeStatus = () => {
   const [status, setStatus] = useState<GetWrapTokenServiceStatusRespDTO['status'] | undefined>()
@@ -16,7 +17,7 @@ export const useBridgeStatus = () => {
           console.info('[ TAPPLET-BRIDGE] bridge status=', r.status)
         })
         .catch((e) => {
-          console.error('[ TAPPLET-BRIDGE] is offline or unreachable', e)
+          console.error('[ TAPPLET-BRIDGE] is offline or unreachable', errorSummary(e))
           setStatus(GetWrapTokenServiceStatusRespDTO.status.OFFLINE)
         })
     }

@@ -6,7 +6,8 @@ name: Release archive
     paths-ignore:
       - '**/*.md'
     tags:
-      - 'v[0-9]+.[0-9]+.[0-9]*'
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-pre.[0-9]+'
     branches:
       - 'build-*'
   schedule:
@@ -20,10 +21,8 @@ concurrency:
 
 permissions:
   contents: read
-  packages: read
 
 env:
-  NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   NODE_VERSION: 22
   TS_FILENAME: "bridge"
 
@@ -33,21 +32,17 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-          registry-url: 'https://npm.pkg.github.com'
 
       - name: Install dependencies
-        run: |
-          yarn config set //npm.pkg.github.com/download/:_authToken ${{ env.NODE_AUTH_TOKEN }}
-          yarn config set @tari-project:registry https://npm.pkg.github.com
-          yarn --frozen-lockfile
+        run: yarn --frozen-lockfile
 
       - name: Build
         env:
@@ -72,7 +67,7 @@ jobs:
           fi
 
       - name: Artifact upload for Archive
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
           name: ${{ env.TS_FILENAME }}_archive_unreleased
           path: "out"
@@ -85,10 +80,16 @@ jobs:
 
     permissions:
       contents: write
+      id-token: write
+      attestations: write
+
+    env:
+      # step if: cannot read secrets; the S3 sync runs only when they are configured, and not for -pre tags
+      S3_CONFIGURED: ${{ secrets.AWS_SECRET_ACCESS_KEY != '' }}
 
     steps:
       - name: Download binaries
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
         with:
           path: ${{ env.TS_FILENAME }}
           pattern: "${{ env.TS_FILENAME }}*"
@@ -100,18 +101,25 @@ jobs:
         run: |
           # set -xo pipefail
           TS_VERSION=${GITHUB_REF#refs/tags/v}
+          # the tag name ends up in file names, the release and S3 paths
+          [[ "$TS_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-pre\.[0-9]+)?$ ]] || { echo "Not a release tag: $GITHUB_REF"; exit 1; }
           echo "TS_VERSION=${TS_VERSION}" >> "$GITHUB_ENV"
-          echo "Archive ${{ env.TS_FILENAME }} too ${{ env.TS_FILENAME }}-v${TS_VERSION}.zip"
-          7z a "${{ env.TS_FILENAME }}-v${TS_VERSION}.zip" *
+          echo "Archive ${TS_FILENAME} too ${TS_FILENAME}-v${TS_VERSION}.zip"
+          7z a "${TS_FILENAME}-v${TS_VERSION}.zip" -- *
           echo "Compute archive shasum"
-          shasum --algorithm 256 "${{ env.TS_FILENAME }}-v${TS_VERSION}.zip" >> "${{ env.TS_FILENAME }}-v${TS_VERSION}.zip.sha256"
+          shasum --algorithm 256 "${TS_FILENAME}-v${TS_VERSION}.zip" >> "${TS_FILENAME}-v${TS_VERSION}.zip.sha256"
           echo "Show the shasum"
-          cat "${{ env.TS_FILENAME }}-v${TS_VERSION}.zip.sha256"
+          cat "${TS_FILENAME}-v${TS_VERSION}.zip.sha256"
           echo "Checksum verification archive is "
-          shasum --algorithm 256 --check "${{ env.TS_FILENAME }}-v${TS_VERSION}.zip.sha256"
+          shasum --algorithm 256 --check "${TS_FILENAME}-v${TS_VERSION}.zip.sha256"
+
+      - name: Attest the archive's build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: "${{ env.TS_FILENAME }}/${{ env.TS_FILENAME }}-v${{ env.TS_VERSION }}.zip"
 
       - name: Create release
-        uses: ncipollo/release-action@v1
+        uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd # v1.21.0
         with:
           artifacts: "${{ env.TS_FILENAME }}/${{ env.TS_FILENAME }}-v${{ env.TS_VERSION }}.zip*"
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -123,7 +131,7 @@ jobs:
 
       - name: Sync assets to S3
         continue-on-error: true
-        if: ${{ env.AWS_SECRET_ACCESS_KEY != '' && !contains(runner.labels, 'self-hosted') }}
+        if: ${{ env.S3_CONFIGURED == 'true' && !contains(github.ref, '-pre.') }}
         env:
           BASE_URL: ${{ secrets.BASE_URL }}
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
@@ -139,12 +147,14 @@ jobs:
           echo "Upload processing ..."
           aws --version
           echo "Upload zip"
-          aws s3 ${{ env.S3CMD }} \
-            ${{ env.TS_FILENAME }}-v${{ env.TS_VERSION }}.zip \
-            s3://${{ env.BASE_URL }}/${{ github.repository }}/releases/download/v${{ env.TS_VERSION }}/ \
-            ${{ env.S3OPTIONS }}
+          # shellcheck disable=SC2086 # S3OPTIONS holds several options
+          aws s3 "$S3CMD" \
+            "${TS_FILENAME}-v${TS_VERSION}.zip" \
+            "s3://${BASE_URL}/${GITHUB_REPOSITORY}/releases/download/v${TS_VERSION}/" \
+            $S3OPTIONS
           echo "Upload sha256"
-          aws s3 ${{ env.S3CMD }} \
-            ${{ env.TS_FILENAME }}-v${{ env.TS_VERSION }}.zip.sha256 \
-            s3://${{ env.BASE_URL }}/${{ github.repository }}/releases/download/v${{ env.TS_VERSION }}/ \
-            ${{ env.S3OPTIONS }}
+          # shellcheck disable=SC2086 # S3OPTIONS holds several options
+          aws s3 "$S3CMD" \
+            "${TS_FILENAME}-v${TS_VERSION}.zip.sha256" \
+            "s3://${BASE_URL}/${GITHUB_REPOSITORY}/releases/download/v${TS_VERSION}/" \
+            $S3OPTIONS

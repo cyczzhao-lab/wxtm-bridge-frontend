@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { refreshOotleRegistry, useTariAccountStore } from '@/store/account'
+import { errorSummary } from '@/utils/error-summary'
 
 export const OOTLE_REGISTRY_REFRESH_MS = 60_000
 
@@ -12,7 +13,7 @@ export const useOotleRegistryRefresh = () => {
     if (!loaded) return
     const refresh = () => {
       refreshOotleRegistry().catch((error) =>
-        console.error('[ TAPPLET-BRIDGE ] Could not refresh the Ootle chain registry: ', error),
+        console.error('[ TAPPLET-BRIDGE ] Could not refresh the Ootle chain registry: ', errorSummary(error)),
       )
     }
     const onVisibilityChange = () => {

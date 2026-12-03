@@ -23,6 +23,7 @@ import { useBridgeRoute } from '@/hooks/use-bridge-route'
 import { getUnlistedOotleLabels } from '@/utils/bridge-route'
 import { removeStoredWrap } from '@/hooks/use-bridge-ootle-to-evm'
 import { formatTokenAmount, parseBaseUnits } from '@/utils/parse-wxtm-token-amount'
+import { errorSummary } from '@/utils/error-summary'
 
 export const SuccessModal = ({
   closeModalAction,
@@ -67,7 +68,7 @@ export const SuccessModal = ({
       })
       .catch((error) => {
         sendErrorMessage(`Request failed. Feature not supported by your wallet app.`)
-        console.error('[ TAPPLET-BRIDGE ] Fail to add WXTM token to the wallet: ', error)
+        console.error('[ TAPPLET-BRIDGE ] Fail to add WXTM token to the wallet: ', errorSummary(error))
       })
   }, [addTokenToWalletAction, asset])
   const handleOnClick = useCallback(async () => {
