@@ -1,7 +1,7 @@
 // Vendored from wxtm-bridge-contracts (see scripts/sync-contracts.mjs) instead of importing the
 // @tari-project/wxtm-bridge-contracts `deployments` entry point, so a package update can't change
 // the trust anchor without a reviewed diff here.
-import type { baseSepolia, mainnet, sepolia } from 'viem/chains'
+import type { mainnet, sepolia } from 'viem/chains'
 import deployments from './deployments.json'
 
 export type WagmiAddress = `0x${string}`
@@ -22,7 +22,7 @@ export const DEPLOYMENTS_SOURCE: string = deployments.source
 const allDeployments = deployments.chains as { [chainId: string]: { [name: string]: string | number } | undefined }
 
 // Chains with a wXTM deployment.
-export type WxtmChain = typeof mainnet.id | typeof sepolia.id | typeof baseSepolia.id
+export type WxtmChain = typeof mainnet.id | typeof sepolia.id
 
 // wXTM chains keep the required wXTM fields; any other chain id may lack them.
 export function getDeployments(chainId: WxtmChain): Deployments
