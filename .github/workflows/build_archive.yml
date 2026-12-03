@@ -21,7 +21,6 @@ concurrency:
 
 permissions:
   contents: read
-  packages: read
 
 env:
   NODE_VERSION: 22
@@ -41,15 +40,9 @@ jobs:
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-          registry-url: 'https://npm.pkg.github.com'
 
       - name: Install dependencies
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          yarn config set //npm.pkg.github.com/download/:_authToken "$NODE_AUTH_TOKEN"
-          yarn config set @tari-project:registry https://npm.pkg.github.com
-          yarn --frozen-lockfile
+        run: yarn --frozen-lockfile
 
       - name: Build
         env:
@@ -91,7 +84,7 @@ jobs:
       attestations: write
 
     env:
-      # step if: cannot read secrets; the S3 sync runs only when they are configured
+      # step if: cannot read secrets; the S3 sync runs only when they are configured, and not for -pre tags
       S3_CONFIGURED: ${{ secrets.AWS_SECRET_ACCESS_KEY != '' }}
 
     steps:
@@ -138,7 +131,7 @@ jobs:
 
       - name: Sync assets to S3
         continue-on-error: true
-        if: ${{ env.S3_CONFIGURED == 'true' }}
+        if: ${{ env.S3_CONFIGURED == 'true' && !contains(github.ref, '-pre.') }}
         env:
           BASE_URL: ${{ secrets.BASE_URL }}
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
