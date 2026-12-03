@@ -15,7 +15,7 @@ import { OngoingUserTransaction } from '@/types/tapplet'
 import { isSameTransaction, keyedByReference } from '@/utils/ootle-wrap-reference'
 import { loadOotleWrapCapabilities } from '@/utils/ootle-wrap-capabilities'
 import { errorSummary } from '@/utils/error-summary'
-import { byNewestCreatedAt } from '@/utils/transaction'
+import { byNewestCreatedAt, createdAtTime } from '@/utils/transaction'
 import useAppStore from '@/store/app'
 import { BackendBridgeTransaction, BackendUnwrapTransaction, CombinedBridgeTransaction } from '@/types/transactions'
 import {
@@ -276,8 +276,7 @@ export const useBridgeTransaction = () => {
           isLocalBurn(ongoing) ||
           ((ongoingTransaction.paymentId !== ongoingBridgeTx?.paymentId ||
             ongoingTransaction.status !== ongoingBridgeTx?.status) &&
-            (!ongoingBridgeTx ||
-              new Date(ongoing.createdAt).getTime() > new Date(ongoingBridgeTx?.createdAt).getTime()))
+            (!ongoingBridgeTx || createdAtTime(ongoing) > createdAtTime(ongoingBridgeTx)))
         ) {
           setLastOngoingBridgeTx(ongoingTransaction)
         }

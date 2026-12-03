@@ -373,7 +373,9 @@ export function watchBurn(
     })
     .catch((e) => {
       const delay = Math.min(5_000 * 2 ** attempt, WATCH_ROUND_MS)
-      console.error(`[ TAPPLET-BRIDGE ] Unwrap ${hash} not settled yet, checking again in ${delay} ms: ${errorSummary(e)}`)
+      console.error(
+        `[ TAPPLET-BRIDGE ] Unwrap ${hash} not settled yet, checking again in ${delay} ms: ${errorSummary(e)}`,
+      )
       setTimeout(() => watchBurn(wagmiConfig, evmAddress, chainId, hash, token, attempt + 1), delay)
     })
 }

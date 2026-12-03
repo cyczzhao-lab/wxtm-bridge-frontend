@@ -22,4 +22,10 @@ describe('SkipOnError', () => {
     boundary.componentDidUpdate({ resetOn: {} })
     expect(boundary.setState).toHaveBeenCalledWith({ failed: false })
   })
+
+  it('tells its owner when a child failed', () => {
+    const onError = vi.fn()
+    new SkipOnError({ children: 'modal', onError }).componentDidCatch()
+    expect(onError).toHaveBeenCalledTimes(1)
+  })
 })

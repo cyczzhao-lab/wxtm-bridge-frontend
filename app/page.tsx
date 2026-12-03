@@ -211,7 +211,7 @@ export default function Home() {
         )}
       </FormProvider>
       {detailedTx && (
-        <SkipOnError resetOn={detailedTx}>
+        <SkipOnError onError={() => setDetailedTx(null)}>
           <TransactionDetailsModal transaction={detailedTx} closeModalAction={() => setDetailedTx(null)} />
         </SkipOnError>
       )}

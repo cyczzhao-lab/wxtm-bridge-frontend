@@ -110,7 +110,7 @@ export function getWrapModalTitle(
   }
 }
 
-const createdAtTime = (tx: { createdAt: string }) => {
+export const createdAtTime = (tx: { createdAt: string }) => {
   const time = new Date(tx.createdAt).getTime()
   return isNaN(time) ? -Infinity : time
 }
