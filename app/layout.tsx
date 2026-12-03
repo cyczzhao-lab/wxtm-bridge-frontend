@@ -1,22 +1,16 @@
 import '@/styles/globals.css'
 import type { Metadata } from 'next'
-import localFont from 'next/font/local'
+import { Geist, Geist_Mono } from 'next/font/google'
 import { Providers } from './providers'
 
-const geistSans = localFont({
-  src: './fonts/Geist.ttf',
+const geistSans = Geist({
   variable: '--font-geist-sans',
-  weight: '100 900',
-  style: 'normal',
-  preload: false,
+  subsets: ['latin'],
 })
 
-const geistMono = localFont({
-  src: './fonts/GeistMono.ttf',
+const geistMono = Geist_Mono({
   variable: '--font-geist-mono',
-  weight: '100 900',
-  style: 'normal',
-  preload: false,
+  subsets: ['latin'],
 })
 
 export const metadata: Metadata = {
