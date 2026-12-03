@@ -6,8 +6,9 @@
 import fs from 'fs'
 import path from 'path'
 import process from 'process'
+import { fileURLToPath } from 'url'
 
-const BASE_PATH = path.join(__dirname, '..', 'public', 'locales')
+const BASE_PATH = fileURLToPath(new URL('../public/locales', import.meta.url))
 
 /**
  * Recursively merges properties of two objects.
