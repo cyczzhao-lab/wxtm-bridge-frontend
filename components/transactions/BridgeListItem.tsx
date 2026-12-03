@@ -291,12 +291,17 @@ const BridgeHistoryListItem = memo(function ListItem({
   )
 })
 
-// A record that fails to render is left out (React logs the error) instead of blanking the whole list.
-class SkipOnError extends Component<{ children: ReactNode }, { failed: boolean }> {
+// A record that fails to render is left out (React logs the error) instead of blanking the whole page;
+// it is tried again once resetOn changes (new data for that record).
+export class SkipOnError extends Component<{ children: ReactNode; resetOn: unknown }, { failed: boolean }> {
   state = { failed: false }
 
   static getDerivedStateFromError() {
     return { failed: true }
+  }
+
+  componentDidUpdate(prev: { resetOn: unknown }) {
+    if (this.state.failed && prev.resetOn !== this.props.resetOn) this.setState({ failed: false })
   }
 
   render() {
@@ -306,7 +311,7 @@ class SkipOnError extends Component<{ children: ReactNode }, { failed: boolean }
 
 function SafeBridgeHistoryListItem(props: ComponentProps<typeof BridgeHistoryListItem>) {
   return (
-    <SkipOnError>
+    <SkipOnError resetOn={props.item}>
       <BridgeHistoryListItem {...props} />
     </SkipOnError>
   )

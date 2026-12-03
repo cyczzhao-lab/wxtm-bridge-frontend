@@ -38,12 +38,6 @@ export const Header = () => {
   const isNetworkSupported = chain !== undefined && supportedChains.some((c) => c.id === chain.id)
   const shouldShowNetworkModal = useMemo(() => isConnected && !isNetworkSupported, [isConnected, isNetworkSupported])
 
-  const handleDisplayTransaction = () => {
-    if (exampleItem) {
-      setDetailedTx(exampleItem)
-    }
-  }
-
   function networkClick() {
     if (!isNetworkSupported) {
       setShowNetworkModal(true)
@@ -63,7 +57,7 @@ export const Header = () => {
     <header className="absolute top-8 right-8 z-50 flex items-center space-x-4">
       <div className="flex flex-row items-center gap-4">
         {exampleItem && (
-          <div className="w-[308px] h-[48px] cursor-pointer" onClick={handleDisplayTransaction}>
+          <div className="w-[308px] h-[48px] cursor-pointer">
             <BridgeHistoryListItem
               key={`${exampleItem.type}-${exampleItem.paymentId}`}
               item={exampleItem}

@@ -10,6 +10,7 @@ import { Header } from '@/components/header'
 import { MainComponent } from '@/components/main'
 import { MainModal } from '@/components/modals/main-modal'
 import { TransactionDetailsModal } from '@/components/modals/transaction-details-modal'
+import { SkipOnError } from '@/components/transactions/BridgeListItem'
 import { useBridgeFees } from '@/hooks/use-bridge-fees'
 import { useBridgeToEthereum } from '@/hooks/use-bridge-to-ethereum'
 
@@ -209,7 +210,11 @@ export default function Home() {
           />
         )}
       </FormProvider>
-      {detailedTx && <TransactionDetailsModal transaction={detailedTx} closeModalAction={() => setDetailedTx(null)} />}
+      {detailedTx && (
+        <SkipOnError resetOn={detailedTx}>
+          <TransactionDetailsModal transaction={detailedTx} closeModalAction={() => setDetailedTx(null)} />
+        </SkipOnError>
+      )}
       <FooterText />
     </main>
   )
