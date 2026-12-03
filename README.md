@@ -15,6 +15,10 @@ See `.env.example`. `NEXT_PUBLIC_ALLOW_UNIVERSE_DEV_ORIGIN=true` lets a Tari Uni
 
 If the bundle is ever hosted on the web, serve it with `Content-Security-Policy: frame-ancestors tauri://localhost https://tauri.localhost` (the Universe origins in `config/index.ts`), or do not host it at all.
 
+## Release archives
+
+A `v<major>.<minor>.<patch>` tag builds `bridge-v<version>.zip` with a `.sha256` next to it and a build provenance attestation (`gh attestation verify bridge-v<version>.zip --repo tari-project/wxtm-bridge-frontend`). Tari Universe checks only the `.sha256`, fetched from the same place as the zip; checking the attestation there is a follow-up.
+
 ## Contract addresses and ABIs
 
 `contracts/abis.ts` and `contracts/deployments.json` are vendored from `tari-project/wxtm-bridge-contracts` (the source commit is recorded in both files). They are the trust anchor that backend chain parameters are checked against in `utils/bridge-route.ts`. To update them, compile the contracts repo and run:

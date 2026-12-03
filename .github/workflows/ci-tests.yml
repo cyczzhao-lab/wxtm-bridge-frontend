@@ -2,8 +2,11 @@ name: 'Run tests on commit'
 
 on: [push]
 
+permissions:
+  contents: read
+  packages: read
+
 env:
-  NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   NODE_VERSION: 22
 
 jobs:
@@ -12,30 +15,28 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@master
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           registry-url: 'https://npm.pkg.github.com'
-
-      - name: Cache NPM dependencies
-        uses: pat-s/always-upload-cache@v2.1.5
-        with:
-          path: |
-            node_modules
-          key: ${{ runner.OS }}-npm-cache-${{ hashFiles('yarn.lock') }}
-          restore-keys: |
-            ${{ runner.OS }}-npm-cache-
+          cache: yarn
 
       - name: Install dependencies
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          yarn config set //npm.pkg.github.com/download/:_authToken ${{ env.NODE_AUTH_TOKEN }}
+          yarn config set //npm.pkg.github.com/download/:_authToken "$NODE_AUTH_TOKEN"
           yarn config set @tari-project:registry https://npm.pkg.github.com
           yarn --frozen-lockfile
+
+      - name: Audit production dependencies
+        # yarn 1 exits with a bitmask of every severity found (8 high, 16 critical) whatever --level says
+        run: yarn audit --groups dependencies --level high || [ $(( $? & 24 )) -eq 0 ]
 
       - name: Lint
         run: yarn lint
@@ -48,7 +49,7 @@ jobs:
 
       - name: No Base chain id literals outside utils/evm-chains.ts
         run: |
-          if git grep -InE '8453|84532' -- ':!utils/evm-chains.ts' ':!contracts/deployments.json' ':!yarn.lock' ':!package-lock.json' ':!.github/workflows/ci-tests.yml'; then
+          if git grep -InE '8453|84532' -- ':!utils/evm-chains.ts' ':!contracts/deployments.json' ':!yarn.lock' ':!.github/workflows/ci-tests.yml'; then
             echo "Chain ids belong in utils/evm-chains.ts"
             exit 1
           fi

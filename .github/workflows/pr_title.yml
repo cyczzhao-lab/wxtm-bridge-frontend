@@ -11,6 +11,8 @@ name: PR
       - edited
       - synchronize
 
+permissions: {}
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -21,7 +23,7 @@ jobs:
     steps:
       - name: install
         run: |
-          npm install -g @commitlint/cli @commitlint/config-conventional
+          npm install -g @commitlint/cli@21.3.0 @commitlint/config-conventional@21.3.0
           echo "module.exports = {extends: ['@commitlint/config-conventional']}" > commitlint.config.js
       - name: lint
         run: |
