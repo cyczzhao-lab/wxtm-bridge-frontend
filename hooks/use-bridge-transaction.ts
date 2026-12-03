@@ -160,7 +160,6 @@ export const useBridgeTransaction = () => {
    */
   const getUserBackendBridgeTxs = async (getFromTU = false): Promise<OngoingUserTransaction | null> => {
     const walletAddress = tariAccount?.address
-    console.debug(`[ TAPPLET-BRIDGE ]  tariAccount address =`, walletAddress)
     if (!tariAccount || !walletAddress?.length) return null
 
     console.debug(`[ TAPPLET-BRIDGE ] get txs from ${getFromTU ? 'TU' : 'backend'}`)
