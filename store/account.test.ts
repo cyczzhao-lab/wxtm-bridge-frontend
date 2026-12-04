@@ -114,7 +114,32 @@ describe('the saved unconfirmed burn (SEC-28)', () => {
     storage = new MemoryStorage()
     vi.stubGlobal('localStorage', storage)
     useAppStore.setState({ network: 'esmeralda' })
-    useTariAccountStore.setState({ ongoingBridgeTx: undefined, heldBurn: undefined })
+    useTariAccountStore.setState({ ongoingBridgeTx: undefined, heldBurn: undefined, backendUnwrapTxs: [] })
+  })
+
+  it('drops the saved copy instead of restoring when backendUnwrapTxs already lists the burn', () => {
+    saveUnconfirmedBurn(ME, burn)
+    useTariAccountStore.setState({
+      backendUnwrapTxs: [
+        {
+          paymentId: 'ref-burn',
+          amount: burn.amount,
+          amountAfterFee: burn.amountAfterFee,
+          feeAmount: '4000000000000000',
+          createdAt: '2026-12-01T10:05:00.000Z',
+          transactionHash: HASH.toUpperCase().replace('0X', '0x'),
+          blockTimestamp: '2026-12-01T10:01:00.000Z',
+          status: UserUnwrappedTransactionDTO.status.SUCCESS,
+          destinationAddress: 'tari-me',
+        },
+      ],
+    })
+
+    expect(restoreUnconfirmedBurn(ME)).toBeUndefined()
+    expect(hasUnconfirmedBurn()).toBe(false)
+    expect(useTariAccountStore.getState().ongoingBridgeTx).toBeUndefined()
+    expect(useTariAccountStore.getState().heldBurn).toBeUndefined()
+    expect(storage.length).toBe(0)
   })
 
   it('is restored after a reload, for the same network and address only', () => {

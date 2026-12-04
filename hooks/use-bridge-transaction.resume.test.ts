@@ -5,6 +5,7 @@ import { baseSepolia } from 'viem/chains'
 const mocks = vi.hoisted(() => ({
   wraps: vi.fn(),
   unwraps: vi.fn(),
+  ootleWraps: vi.fn(),
   ootleUnwraps: vi.fn(),
   evm: { address: undefined as string | undefined },
 }))
@@ -27,11 +28,13 @@ vi.mock('@tari-project/wxtm-bridge-backend-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tari-project/wxtm-bridge-backend-api')>()),
   WrapTokenService: { getUserTransactions: mocks.wraps },
   TokensUnwrappedService: { getUserTransactions: mocks.unwraps },
+  OotleWrapTokenService: { getOotleUserWrapTransactions: mocks.ootleWraps, lookupOotleWraps: vi.fn() },
   OotleTokensUnwrappedService: { getOotleUserUnwrapTransactions: mocks.ootleUnwraps },
 }))
 
 const { UserTransactionDTO, UserUnwrappedTransactionDTO } = await import('@tari-project/wxtm-bridge-backend-api')
-const { useTariAccountStore } = await import('@/store/account')
+const { hasUnconfirmedBurn, saveUnconfirmedBurn, useTariAccountStore } = await import('@/store/account')
+const useAppStore = (await import('@/store/app')).default
 const { ootleWrapReference } = await import('@/utils/ootle-wrap-reference')
 const { useBridgeTransaction } = await import('./use-bridge-transaction')
 
@@ -52,6 +55,8 @@ describe('wXTM history keyed by reference (SEC-20)', () => {
     mocks.unwraps.mockResolvedValue({ transactions: [], total: 0 })
     useTariAccountStore.setState({
       tariAccount: { account_id: 1, address: 'tari-me' },
+      ootleAccount: undefined,
+      heldBurn: undefined,
       lastOngoingPaymentIdFromTU: '',
       ongoingBridgeTx: {
         type: 'wrap',
@@ -270,6 +275,155 @@ describe('wXTM history keyed by reference (SEC-20)', () => {
       expect(useTariAccountStore.getState().ongoingBridgeTx).toMatchObject({ transactionHash: '0xburn' })
       expect(useTariAccountStore.getState().ongoingBridgeTx).not.toHaveProperty('unconfirmedBurnChainId')
     })
+
+    it('clears a heldBurn and its saved copy once the backend lists it alongside an active wrap', async () => {
+      const storage = new Map<string, string>()
+      vi.stubGlobal('localStorage', {
+        get length() {
+          return storage.size
+        },
+        key: (i: number) => [...storage.keys()][i] ?? null,
+        getItem: (k: string) => storage.get(k) ?? null,
+        setItem: (k: string, v: string) => storage.set(k, String(v)),
+        removeItem: (k: string) => storage.delete(k),
+      })
+      useAppStore.setState({ network: 'esmeralda' })
+      const held = { ...burn, transactionHash: `0x${'cd'.repeat(32)}` }
+      saveUnconfirmedBurn('0x1111111111111111111111111111111111111111', held)
+
+      mocks.wraps.mockResolvedValue({ transactions: [listed(UserTransactionDTO.status.ON_HOLD)], total: 1 })
+      mocks.unwraps.mockResolvedValue({
+        transactions: [
+          {
+            reference: 'ref-held-burn',
+            destinationAddress: 'tari-me',
+            amount: '1000000000000000000',
+            amountAfterFee: '996000000000000000',
+            feeAmount: '4000000000000000',
+            createdAt: '2026-11-10T09:30:00.000Z',
+            transactionHash: held.transactionHash.toUpperCase().replace('0X', '0x'),
+            blockTimestamp: '2026-11-10T09:00:00.000Z',
+            status: UserUnwrappedTransactionDTO.status.SUCCESS,
+          },
+        ],
+        total: 1,
+      })
+      useTariAccountStore.setState({ heldBurn: held })
+
+      const ongoing = await useBridgeTransaction().getUserBackendBridgeTxs()
+
+      expect(hasUnconfirmedBurn()).toBe(false)
+      expect(useTariAccountStore.getState().heldBurn).toBeUndefined()
+      expect(storage.size).toBe(0)
+      expect(ongoing).toMatchObject({ paymentId: PAYMENT_ID, status: UserTransactionDTO.status.ON_HOLD })
+      vi.unstubAllGlobals()
+    })
+
+    it('promotes a finished heldBurn into ongoingBridgeTx once the previous ongoing record settled', async () => {
+      mocks.wraps.mockResolvedValue({ transactions: [listed(UserTransactionDTO.status.SUCCESS)], total: 1 })
+      mocks.unwraps.mockResolvedValue({
+        transactions: [
+          {
+            reference: 'ref-held-rejected',
+            destinationAddress: 'tari-me',
+            amount: '1000000000000000000',
+            amountAfterFee: '0',
+            feeAmount: '0',
+            createdAt: '2026-11-10T09:05:00.000Z',
+            transactionHash: '0xburn',
+            blockTimestamp: '2026-11-10T09:00:00.000Z',
+            status: UserUnwrappedTransactionDTO.status.REJECTED,
+          },
+        ],
+        total: 1,
+      })
+      useTariAccountStore.setState({
+        ongoingBridgeTx: {
+          type: 'wrap',
+          paymentId: PAYMENT_ID,
+          tokenAmount: '1000',
+          amountAfterFee: '997',
+          createdAt: '2026-11-10T10:00:01.000Z',
+          status: UserTransactionDTO.status.TIMEOUT,
+          destinationAddress: '0x1',
+          showModal: false,
+        },
+        heldBurn: burn,
+      })
+
+      const ongoing = await useBridgeTransaction().getUserBackendBridgeTxs()
+
+      expect(hasUnconfirmedBurn()).toBe(false)
+      expect(useTariAccountStore.getState().heldBurn).toBeUndefined()
+      expect(ongoing).toMatchObject({
+        type: 'unwrap',
+        transactionHash: '0xburn',
+        status: UserUnwrappedTransactionDTO.status.REJECTED,
+        showModal: true,
+      })
+    })
+  })
+
+  it('fetches Ootle history and rejected EVM burns when the L1 Tari address is empty', async () => {
+    const BURNER = '0x1111111111111111111111111111111111111111'
+    mocks.evm.address = BURNER
+    mocks.ootleWraps.mockResolvedValue({ transactions: [], total: 0 })
+    mocks.ootleUnwraps.mockImplementation(async (address: string) => ({
+      transactions:
+        address === BURNER
+          ? [
+              {
+                reference: 'ref-ootle-rejected',
+                chainId: baseSepolia.id,
+                destinationAddress: '',
+                amount: '1000',
+                amountAfterFee: '0',
+                feeAmount: '0',
+                createdAt: '2026-11-10T10:05:00.000Z',
+                transactionHash: '0xdeadbeef',
+                blockTimestamp: '2026-11-10T10:00:00.000Z',
+                status: 'REJECTED',
+              },
+            ]
+          : [],
+      total: address === BURNER ? 1 : 0,
+    }))
+    useTariAccountStore.setState({
+      tariAccount: { account_id: 0, address: '' },
+      ootleAccount: { address: 'otl_esm_me', network: 'esmeralda' },
+      ongoingBridgeTx: {
+        type: 'unwrap',
+        paymentId: '',
+        amount: '1000',
+        amountAfterFee: '990',
+        createdAt: '2026-11-10T10:00:00.000Z',
+        transactionHash: '0xDEADBEEF',
+        blockTimestamp: '',
+        status: UserUnwrappedTransactionDTO.status.PENDING,
+        destinationAddress: 'otl_bad',
+        ootleChainId: baseSepolia.id,
+        unconfirmedBurnChainId: baseSepolia.id,
+      },
+    })
+
+    try {
+      const ongoing = await useBridgeTransaction().getUserBackendBridgeTxs()
+
+      expect(mocks.wraps).not.toHaveBeenCalled()
+      expect(mocks.unwraps).not.toHaveBeenCalled()
+      expect(mocks.ootleWraps).toHaveBeenCalledWith('otl_esm_me', 100, 0)
+      expect(mocks.ootleUnwraps).toHaveBeenCalledWith('otl_esm_me', 100, 0)
+      expect(mocks.ootleUnwraps).toHaveBeenCalledWith(BURNER, 100, 0)
+      expect(hasUnconfirmedBurn()).toBe(false)
+      expect(ongoing).toMatchObject({
+        type: 'unwrap',
+        transactionHash: '0xdeadbeef',
+        status: UserUnwrappedTransactionDTO.status.REJECTED,
+        showModal: true,
+      })
+    } finally {
+      mocks.evm.address = undefined
+    }
   })
 
   it('reads the wrap list of a backend from before paging in one call', async () => {

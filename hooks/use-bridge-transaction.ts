@@ -19,6 +19,7 @@ import { byNewestCreatedAt, createdAtTime } from '@/utils/transaction'
 import useAppStore from '@/store/app'
 import { BackendBridgeTransaction, BackendUnwrapTransaction, CombinedBridgeTransaction } from '@/types/transactions'
 import {
+  confirmLocalBurn,
   getBackendBridgeTxsFromTU,
   forgetUnconfirmedBurn,
   isUnconfirmedBurn,
@@ -161,7 +162,8 @@ export const useBridgeTransaction = () => {
    */
   const getUserBackendBridgeTxs = async (getFromTU = false): Promise<OngoingUserTransaction | null> => {
     const walletAddress = tariAccount?.address
-    if (!tariAccount || !walletAddress?.length) return null
+    const ootleAddress = ootleAccount?.address
+    if (getFromTU ? !walletAddress : !walletAddress && !ootleAddress && !evmAddress) return null
 
     console.debug(`[ TAPPLET-BRIDGE ] get txs from ${getFromTU ? 'TU' : 'backend'}`)
 
@@ -179,15 +181,19 @@ export const useBridgeTransaction = () => {
     } else {
       // The first page without paging parameters: a backend from before paging refuses them, and
       // answers with every row and no total, which ends the paging.
-      const wraps = await fetchAllPages((limit, offset) =>
-        offset
-          ? WrapTokenService.getUserTransactions(walletAddress, limit, offset)
-          : WrapTokenService.getUserTransactions(walletAddress),
-      )
-      const unwraps = await fetchAllPages((limit, offset) =>
-        TokensUnwrappedService.getUserTransactions(walletAddress, limit, offset),
-      )
-      const ootle = await getOotleTransactions(ootleAccount?.address, evmAddress)
+      const wraps = walletAddress
+        ? await fetchAllPages((limit, offset) =>
+            offset
+              ? WrapTokenService.getUserTransactions(walletAddress, limit, offset)
+              : WrapTokenService.getUserTransactions(walletAddress),
+          )
+        : []
+      const unwraps = walletAddress
+        ? await fetchAllPages((limit, offset) =>
+            TokensUnwrappedService.getUserTransactions(walletAddress, limit, offset),
+          )
+        : []
+      const ootle = await getOotleTransactions(ootleAddress, evmAddress)
 
       wrapTransactions = [...wraps.map(keyedByReference), ...ootle.wraps]
       unwrapTransactions = [...unwraps.map(keyedByReference), ...ootle.unwraps]
@@ -211,7 +217,7 @@ export const useBridgeTransaction = () => {
         (tx) => !(tx.type === 'wrap' && tx.detailsHidden) || isSameTransaction(tx, localTx?.paymentId),
       )
       // A pending transaction (checking both wrap and unwrap statuses)
-      const isPendingRow = (tx: CombinedBridgeTransaction) => {
+      const isPendingRow = (tx: CombinedBridgeTransaction | OngoingUserTransaction) => {
         if (tx.type === 'wrap') {
           return (
             tx.status === UserTransactionDTO.status.PENDING ||
@@ -228,9 +234,10 @@ export const useBridgeTransaction = () => {
         }
       }
       // Read at call time: callers run this right after changing the ongoing tx.
-      const { ongoingBridgeTx, lastOngoingPaymentIdFromTU } = useTariAccountStore.getState()
+      const { ongoingBridgeTx, heldBurn, lastOngoingPaymentIdFromTU } = useTariAccountStore.getState()
+      const heldBurnPromotable = isUnconfirmedBurn(heldBurn) && (!ongoingBridgeTx || !isPendingRow(ongoingBridgeTx))
       // While a burn submitted here is unconfirmed, only its own row may take its record's place.
-      const burnUnconfirmed = isUnconfirmedBurn(ongoingBridgeTx)
+      const burnUnconfirmed = isUnconfirmedBurn(ongoingBridgeTx) || heldBurnPromotable
       // The listing has only the reference; prefer the real paymentId a row was matched by, which the
       // stored record in Universe is removed by (after a restart only lastOngoingPaymentIdFromTU has it).
       const realPaymentId = (row: CombinedBridgeTransaction) =>
@@ -240,15 +247,20 @@ export const useBridgeTransaction = () => {
 
       // A burn submitted here has no paymentId ('') until a listing row takes its place, and one
       // rejected for its target is never pending: it is recognised by its burn transaction hash.
-      const isLocalBurn = (tx: CombinedBridgeTransaction) =>
+      const matchesBurn = (burn: OngoingUserTransaction | undefined, tx: CombinedBridgeTransaction) =>
         tx.type === 'unwrap' &&
-        ongoingBridgeTx?.type === 'unwrap' &&
-        !!ongoingBridgeTx.transactionHash &&
-        tx.transactionHash?.toLowerCase() === ongoingBridgeTx.transactionHash.toLowerCase()
+        burn?.type === 'unwrap' &&
+        !!burn.transactionHash &&
+        tx.transactionHash?.toLowerCase() === burn.transactionHash.toLowerCase()
+      const isLocalBurn = (tx: CombinedBridgeTransaction) =>
+        matchesBurn(ongoingBridgeTx, tx) || (heldBurnPromotable && matchesBurn(heldBurn, tx))
 
-      // Listed by the backend: its row tracks the burn from now on, so the saved copy goes.
-      if (ongoingBridgeTx?.type === 'unwrap' && candidates.some(isLocalBurn)) {
+      // Listed by the backend: its row tracks the burn from now on, so the saved copy (and any held record) goes.
+      if (ongoingBridgeTx?.type === 'unwrap' && candidates.some((tx) => matchesBurn(ongoingBridgeTx, tx))) {
         forgetUnconfirmedBurn(ongoingBridgeTx.transactionHash)
+      }
+      if (heldBurn?.type === 'unwrap' && candidates.some((tx) => matchesBurn(heldBurn, tx))) {
+        confirmLocalBurn(heldBurn.transactionHash)
       }
 
       const ongoing = candidates.find((tx) => isPendingRow(tx) && isLocalBurn(tx)) ?? candidates.find(isPendingRow)

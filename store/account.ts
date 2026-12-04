@@ -106,7 +106,7 @@ export const isUnconfirmedBurn = (tx: OngoingUserTransaction | undefined): boole
 // The unconfirmed burn, in the slot or held: no new bridge starts until it is confirmed (or listed by the
 // backend) or the user dismisses it.
 export const selectUnconfirmedBurn = (s: TariL1WalletStoreState) =>
-  isUnconfirmedBurn(s.ongoingBridgeTx) ? s.ongoingBridgeTx : s.heldBurn
+  isUnconfirmedBurn(s.ongoingBridgeTx) ? s.ongoingBridgeTx : isUnconfirmedBurn(s.heldBurn) ? s.heldBurn : undefined
 export const hasUnconfirmedBurn = (): boolean => !!selectUnconfirmedBurn(useTariAccountStore.getState())
 
 const sameHash = (a: string | undefined, b: string | undefined) => !!a && !!b && a.toLowerCase() === b.toLowerCase()
@@ -175,7 +175,11 @@ export const restoreUnconfirmedBurn = (evmAddress: string): OngoingUserTransacti
     }
     return undefined
   }
-  const { ongoingBridgeTx: current, heldBurn } = useTariAccountStore.getState()
+  const { ongoingBridgeTx: current, heldBurn, backendUnwrapTxs } = useTariAccountStore.getState()
+  if (backendUnwrapTxs?.some((tx) => sameHash(tx.transactionHash, burn.transactionHash))) {
+    forgetUnconfirmedBurn(burn.transactionHash)
+    return undefined
+  }
   if (isBurnOf(current, [burn.transactionHash]) || isBurnOf(heldBurn, [burn.transactionHash])) {
     // already tracked here; once the backend's row holds the slot, the saved copy is no longer needed
     if (isBurnOf(current, [burn.transactionHash]) && !isUnconfirmedBurn(current)) {
