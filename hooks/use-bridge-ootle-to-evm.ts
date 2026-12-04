@@ -32,6 +32,7 @@ import { AssetConfig } from '@/utils/bridge-route'
 import { parseWxtmTokenAmount } from '@/utils/parse-wxtm-token-amount'
 import { errorSummary } from '@/utils/error-summary'
 import { isSameTransaction } from '@/utils/ootle-wrap-reference'
+import { isWrapDailyLimitError, isWrapPausedError } from '@/utils/wrap-errors'
 import { useBridgeTransaction } from './use-bridge-transaction'
 import { useWalletUtils } from './use-wallet'
 
@@ -303,10 +304,11 @@ export const useBridgeOotleToEvm = () => {
         tokenAmount,
       })
     } catch (error) {
-      // 403 is the daily limit, which the caller shows.
-      if (error instanceof ApiError && error.status === 403) throw error
+      if (isWrapDailyLimitError(error)) throw error
       console.error('[ TAPPLET-BRIDGE ] Ootle wrap creation failed: ', errorSummary(error))
-      if (error instanceof ApiError && error.status === 429) {
+      if (isWrapPausedError(error)) {
+        setBridgeError(t('bridge_paused'))
+      } else if (error instanceof ApiError && error.status === 429) {
         // per client connection, not per address
         setBridgeError(t('ootle_too_many_open_wraps'))
       } else if (error instanceof ApiError && error.status === 503) {

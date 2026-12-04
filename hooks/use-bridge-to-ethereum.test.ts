@@ -43,7 +43,7 @@ vi.mock('@tari-project/wxtm-bridge-backend-api', async (importOriginal) => ({
   },
 }))
 
-const { UserTransactionDTO, UserUnwrappedTransactionDTO } = await import('@tari-project/wxtm-bridge-backend-api')
+const { ApiError, UserTransactionDTO, UserUnwrappedTransactionDTO } = await import('@tari-project/wxtm-bridge-backend-api')
 const { useBridgeStore } = await import('@/store/bridge')
 const { useTariAccountStore } = await import('@/store/account')
 const { setSigner } = await import('@/store/signer')
@@ -82,6 +82,25 @@ describe('useBridgeToEthereum when the send is not confirmed', () => {
     useTariAccountStore.setState({ tariAccount: { account_id: 0, address: 'tari-address' } })
     useBridgeStore.setState({ bridgeError: '', tariColdWalletAddress: 'cold-wallet' })
   })
+
+  it.each(['Wraps are paused', 'Wrap submissions are paused'])(
+    'does not store or send when the backend says %s',
+    async (message) => {
+      const error = new ApiError(
+        { method: 'POST', url: '/wrap-token' },
+        { url: '', ok: false, status: 400, statusText: '', body: { message } },
+        message,
+      )
+      mocks.createWrapTokenTransaction.mockRejectedValueOnce(error)
+      useTariAccountStore.setState({ ongoingBridgeTx: undefined })
+
+      await expect(useBridgeToEthereum().bridgeToEthereum(WRAP)).rejects.toBe(error)
+      expect(signer.setOngoingBridgeTx).not.toHaveBeenCalled()
+      expect(signer.sendOneSided).not.toHaveBeenCalled()
+      expect(stored).toBeUndefined()
+      expect(useTariAccountStore.getState().ongoingBridgeTx).toBeUndefined()
+    },
+  )
 
   it('fails the wrap and clears the stored record when Universe refused the request', async () => {
     signer.sendOneSided.mockRejectedValue(new SignerRefusedError('Invalid arguments'))

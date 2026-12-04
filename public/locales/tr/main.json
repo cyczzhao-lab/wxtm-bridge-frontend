@@ -80,6 +80,7 @@
   "ootle_too_many_open_wraps": "Too many wraps are already pending from this connection. Wait for them to finish before starting a new one.",
   "ootle_unavailable": "Ootle bridging is unavailable: Tari Universe does not support Ootle on this network, or your wallet PIN is not set.",
   "switch_chain_error": "Switch your wallet to {{chain}} to continue.",
+  "bridge_paused": "Köprü duraklatıldı. Lütfen daha sonra tekrar deneyin.",
   "ootle_wrap_error": "We could not start your wrap. Your TARI has not been sent; please try again.",
   "ootle_wrap_unconfirmed": "Your TARI deposit was sent but we could not confirm it yet. Reopen the bridge to retry, and keep the transaction ID below.",
   "ootle_wrap_in_flight": "Your Ootle deposit is still being confirmed. You can start another bridge once it completes.",

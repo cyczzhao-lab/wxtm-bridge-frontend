@@ -202,14 +202,29 @@ describe('removeStoredWrap (C15b)', () => {
 })
 
 const PAYMENT_ID = '00000000-0000-4000-8000-0000000000aa'
-const apiError = (status: number) =>
+const apiError = (status: number, message = 'x') =>
   new ApiError(
     { method: 'POST', url: '/ootle/wrap-token' },
-    { url: '', ok: false, status, statusText: '', body: { message: 'x' } },
-    'x',
+    { url: '', ok: false, status, statusText: '', body: { message } },
+    message,
   )
 
 describe('Ootle wrap create responses (phase 2)', () => {
+  it.each(['Wraps are paused', 'Wrap submissions are paused'])(
+    'shows the paused failure without storing or sending for %s',
+    async (message) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      create.mockRejectedValueOnce(apiError(400, message))
+
+      await useBridgeOotleToEvm().bridgeOotleToEvm(ARGS)
+
+      expect(useBridgeStore.getState().bridgeError).toBe('bridge_paused')
+      expect(tu.signer.setOngoingBridgeTx).not.toHaveBeenCalled()
+      expect(tu.slot.value).toBeUndefined()
+      expect(send).not.toHaveBeenCalled()
+    },
+  )
+
   it('keeps the wrap capability from create through confirmation, apart from the ongoing slot', async () => {
     create.mockResolvedValueOnce({ paymentId: PAYMENT_ID, clientToken: 'tokenA' } as never)
     send.mockResolvedValueOnce({ transactionId: 'txA' })

@@ -2,6 +2,7 @@
 
 import React, { useCallback, useRef } from 'react'
 import { useConnection } from 'wagmi'
+import i18next from 'i18next'
 
 import ConnectionModal from '@/components/modals/connection-modal/connection-modal'
 import { InfoModal } from '@/components/modals/info-modal'
@@ -11,7 +12,7 @@ import { WrapModal } from '@/components/modals/wrap-modal'
 import { FailedModal } from '../failed-modal'
 import { MainModalProps } from './main-modal.types'
 
-import { setExceededDailyLimit, setUnwrapFailed, setUnwrapSuccess, useBridgeStore } from '@/store/bridge'
+import { setBridgeError, setExceededDailyLimit, setUnwrapFailed, setUnwrapSuccess, useBridgeStore } from '@/store/bridge'
 import { useBridgeTransaction } from '@/hooks/use-bridge-transaction'
 import { useBridgeToEthereum } from '@/hooks/use-bridge-to-ethereum'
 import { useBridgeOotleToEvm } from '@/hooks/use-bridge-ootle-to-evm'
@@ -21,9 +22,7 @@ import { useTariAccountStore } from '@/store/account'
 import { getTransactionAsset } from '@/utils/bridge-route'
 import { setIsModalOpen, setModalStep } from '@/store/modal'
 import { errorSummary } from '@/utils/error-summary'
-
-const DAILY_LIMIT_ERROR = 'Daily wrap limit exceeded'
-const DAILY_LIMIT_ERROR_TYPE = 'Forbidden'
+import { isWrapDailyLimitError, isWrapPausedError } from '@/utils/wrap-errors'
 
 export const MainModal = ({
   success,
@@ -69,13 +68,13 @@ export const MainModal = ({
         setExceededDailyLimit(false)
       })
       .catch((e) => {
-        const error = e as Error
-        const isLimitError =
-          error?.message?.includes(DAILY_LIMIT_ERROR) || error?.message?.includes(DAILY_LIMIT_ERROR_TYPE)
-        if (isLimitError) {
+        if (isWrapDailyLimitError(e)) {
           console.warn('[ TAPPLET-BRIDGE ] Bridge operation failed:', errorSummary(e))
           setExceededDailyLimit(true)
           setIsModalOpen(false)
+        } else if (isWrapPausedError(e)) {
+          setExceededDailyLimit(false)
+          setBridgeError(i18next.getFixedT(null, 'main')('bridge_paused'))
         } else {
           console.error('[ TAPPLET-BRIDGE ] Bridge operation failed:', errorSummary(e))
         }

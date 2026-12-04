@@ -74,7 +74,7 @@ export default function Home() {
   const showModalOngoingTx = ongoingBridgeTx && ongoingBridgeTx.showModal
   // A rejected unwrap arrives as ERROR and ends the pending state like a timed-out wrap.
   const isFailed = isFailedTransaction(ongoingBridgeTx) || isUnwrappingFailed || bridgeError !== ''
-  const isWrapSuccess = ongoingBridgeTx?.status === UserTransactionDTO.status.SUCCESS
+  const isWrapSuccess = ongoingBridgeTx?.status === UserTransactionDTO.status.SUCCESS && bridgeError === ''
 
   const decimals = isWrapping ? asset.tariDecimals : asset.evmDecimals
   const feeBps = isWrapping ? asset.wrapFeeBps : asset.unwrapFeeBps
