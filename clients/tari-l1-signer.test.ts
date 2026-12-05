@@ -101,6 +101,13 @@ describe('sendSignerCall', () => {
     expect(first.status).toBe('resolved')
   })
 
+  it('rejects when Universe replies with an empty-string resultError', async () => {
+    const call = track(signerModule.sendSignerCall('getNetwork', []))
+    reply({ type: 'signer-call', id: lastCallId(), resultError: '' })
+    await flush()
+    expect(call).toEqual({ status: 'rejected', value: '' })
+  })
+
   it('resolves nothing when sequential ids are sprayed', async () => {
     const call = track(signerModule.sendSignerCall('getNetwork', []))
     for (let id = 0; id <= 100; id++) {
@@ -169,6 +176,8 @@ describe('TariL1Signer replies', () => {
     [['project', 'not a url']],
     [['project']],
     [{ walletconnect_id: 'project', backend_api: 'https://bridge.example' }],
+    [['project', 'https://user:pass@bridge.example/api']],
+    [['project', { toString: (): string => 'https://bridge.example/api' }]],
   ])('rejects bridge envs %j in a release build', async (envs) => {
     expect((await callWith((s) => s.getBridgeEnvs(), envs)).status).toBe('rejected')
   })

@@ -54,14 +54,21 @@ export class OotleSignerError extends Error {
   }
 }
 
+const MAX_OOTLE_WAIT_SECS = 600
+const L2_UNAVAILABLE_RE = /^(?:Error:\s*)?l2_unavailable$/
+const BUSY_RE = /^(?:Error:\s*)?busy$/
+const DENIED_RE = /^(?:Error:\s*)?denied$/
+const INVALID_ARGS_RE = /^(?:Error:\s*)?Invalid arguments\b/
+
 // Universe returns { error: 'l2_unavailable' } as a result when the Ootle wallet can't be used,
 // and rejects with a string such as "Error: busy" for everything else.
 export function toOotleSignerError(error: unknown): OotleSignerError {
-  const text = typeof error === 'string' ? error : error instanceof Error ? error.message : ''
-  if (text.includes('l2_unavailable')) return new OotleSignerError('l2_unavailable')
-  if (text.includes('busy')) return new OotleSignerError('busy')
-  if (text.includes('denied')) return new OotleSignerError('denied')
-  if (text.includes('Invalid arguments')) return new OotleSignerError('invalid_arguments')
+  if (error instanceof OotleSignerError) return error
+  const text = (typeof error === 'string' ? error : error instanceof Error ? error.message : '').trim()
+  if (L2_UNAVAILABLE_RE.test(text)) return new OotleSignerError('l2_unavailable')
+  if (BUSY_RE.test(text)) return new OotleSignerError('busy')
+  if (DENIED_RE.test(text)) return new OotleSignerError('denied')
+  if (INVALID_ARGS_RE.test(text)) return new OotleSignerError('invalid_arguments')
   return new OotleSignerError('failed')
 }
 
@@ -82,11 +89,13 @@ async function callOotleSigner(methodName: string, args: unknown[], timeoutMs?: 
   return result
 }
 
-// Universe's reply must carry these string fields; anything else is treated as a failure.
+// Universe's reply must carry non-empty string fields; anything else is treated as a failure.
 function requireStrings(result: unknown, fields: string[]): void {
   const record = result as Record<string, unknown>
   for (const field of fields) {
-    if (typeof record[field] !== 'string') throw new OotleSignerError('failed')
+    if (typeof record[field] !== 'string' || record[field].trim() === '') {
+      throw new OotleSignerError('failed')
+    }
   }
 }
 
@@ -112,6 +121,15 @@ export async function waitOotleTransaction(
   transactionId: string,
   timeoutSecs: number,
 ): Promise<OotleTransactionResult> {
+  if (
+    typeof transactionId !== 'string' ||
+    transactionId.trim() === '' ||
+    !Number.isInteger(timeoutSecs) ||
+    timeoutSecs <= 0 ||
+    timeoutSecs > MAX_OOTLE_WAIT_SECS
+  ) {
+    throw new OotleSignerError('invalid_arguments')
+  }
   // Universe answers by timeoutSecs; the extra minute covers its polling and the round trip.
   const result = await callOotleSigner(
     'waitOotleTransaction',

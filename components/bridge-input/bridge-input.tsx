@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect } from 'react'
 import { Controller, useFormContext } from 'react-hook-form'
 import { TextField } from '@mui/material'
 
@@ -8,13 +8,33 @@ import { formatTokenAmount, parseWxtmTokenAmount } from '@/utils/parse-wxtm-toke
 import { config } from '@/config'
 
 export const BridgeInput = ({ route, availableBalance, remainingDailyLimit }: BridgeInputProps) => {
-  const [valueLength, setValueLength] = useState(5)
   const { fromToken } = useBridgeInfo(route)
   const { minAmount, maxAmount, tariToken } = route.asset
   const {
     control,
+    getValues,
+    trigger,
     formState: { errors },
   } = useFormContext()
+
+  useEffect(() => {
+    const currentAmount = getValues('amount')
+    if (currentAmount !== '' && currentAmount !== undefined) {
+      void trigger('amount')
+    }
+  }, [
+    availableBalance,
+    fromToken,
+    getValues,
+    maxAmount,
+    minAmount,
+    remainingDailyLimit,
+    route.asset.chainId,
+    route.asset.kind,
+    route.isWrapping,
+    tariToken,
+    trigger,
+  ])
 
   // Helper to block invalid keys
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -42,21 +62,18 @@ export const BridgeInput = ({ route, availableBalance, remainingDailyLimit }: Br
     let value = e.target.value
 
     // Remove non-digit characters except decimal point
-    const parts = value.split('.')
-    const integerPart = parts[0].replace(/\D/g, '') // digits only
-    const decimalPart = parts[1] ? parts[1].replace(/\D/g, '') : ''
-
-    // Limit integer part to max 10 digits
-    const limitedInteger = integerPart.slice(0, 10)
+    const [rawInteger = '', ...rawFractionParts] = value.split('.')
+    const limitedInteger = rawInteger.replace(/\D/g, '').slice(0, 10)
 
     // Reconstruct value with decimal part if any
-    if (parts.length > 1) {
-      value = limitedInteger + '.' + decimalPart
+    if (rawFractionParts.length > 0) {
+      const decimalPart = rawFractionParts.join('').replace(/\D/g, '')
+      const normalizedInteger = limitedInteger === '' ? '0' : limitedInteger
+      value = normalizedInteger + '.' + decimalPart
     } else {
       value = limitedInteger
     }
 
-    setValueLength(value.length)
     onChange(value)
   }
 
@@ -97,7 +114,7 @@ export const BridgeInput = ({ route, availableBalance, remainingDailyLimit }: Br
           if (amount > availableBalance) {
             return `Not enough ${fromToken}`
           }
-          if (remainingDailyLimit !== undefined && amount > remainingDailyLimit) {
+          if (!route.isWrapping && remainingDailyLimit !== undefined && amount > remainingDailyLimit) {
             return `Daily limit exceeded. Remaining: ${formatTokenAmount(remainingDailyLimit, 6)} ${tariToken}`
           }
           return true
@@ -119,7 +136,7 @@ export const BridgeInput = ({ route, availableBalance, remainingDailyLimit }: Br
               inputMode: 'decimal',
               inputProps: {
                 style: {
-                  fontSize: getFontSize(valueLength),
+                  fontSize: getFontSize(String(field.value ?? '').length),
                   fontWeight: 500,
                   minWidth: '180px',
                   width: '100%',

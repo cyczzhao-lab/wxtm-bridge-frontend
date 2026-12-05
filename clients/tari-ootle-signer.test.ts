@@ -31,6 +31,25 @@ describe('toOotleSignerError', () => {
     expect(toOotleSignerError(new Error('something else')).code).toBe('failed')
     expect(toOotleSignerError(undefined).code).toBe('failed')
   })
+
+  it('preserves existing OotleSignerError codes and avoids misclassifying runtime substrings as refusals', () => {
+    for (const code of ['l2_unavailable', 'busy', 'denied', 'invalid_arguments', 'failed'] as const) {
+      const existing = new OotleSignerError(code)
+      expect(toOotleSignerError(existing)).toBe(existing)
+      expect(toOotleSignerError(existing).code).toBe(code)
+    }
+
+    for (const msg of [
+      'SQLITE_BUSY: database is locked after broadcast',
+      'RPC server busy while indexing',
+      'Permission denied writing local cache',
+      'Access denied by upstream proxy',
+    ]) {
+      const mapped = toOotleSignerError(new Error(msg))
+      expect(mapped.code).toBe('failed')
+      expect(isOotleSendRefused(mapped)).toBe(false)
+    }
+  })
 })
 
 describe('Ootle signer calls', () => {
@@ -84,6 +103,44 @@ describe('Ootle signer calls', () => {
       [{ transactionId: 'tx-1', timeoutSecs: 600 }],
       660000,
     )
+  })
+
+  it('rejects empty or whitespace-only string fields in signer replies', async () => {
+    mockedSendSignerCall.mockResolvedValueOnce({ transactionId: '' })
+    await expect(sendOotleStealth({ amount: '1', address: 'a', payRef: 'p' })).rejects.toMatchObject({
+      code: 'failed',
+    })
+
+    mockedSendSignerCall.mockResolvedValueOnce({ transactionId: '   ' })
+    await expect(sendOotleStealth({ amount: '1', address: 'a', payRef: 'p' })).rejects.toMatchObject({
+      code: 'failed',
+    })
+
+    mockedSendSignerCall.mockResolvedValueOnce({ address: '', network: 'esmeralda' })
+    await expect(getOotleAccount()).rejects.toMatchObject({ code: 'failed' })
+
+    mockedSendSignerCall.mockResolvedValueOnce({ available: '', pending: '0' })
+    await expect(getOotleBalance()).rejects.toMatchObject({ code: 'failed' })
+
+    mockedSendSignerCall.mockResolvedValueOnce({ status: '  ' })
+    await expect(waitOotleTransaction('tx-1', 10)).rejects.toMatchObject({ code: 'failed' })
+  })
+
+  it('validates transactionId and timeoutSecs bounds before calling waitOotleTransaction', async () => {
+    for (const [txId, secs] of [
+      ['', 60],
+      ['   ', 60],
+      ['tx-1', 0],
+      ['tx-1', -5],
+      ['tx-1', 601],
+      ['tx-1', 1.5],
+      ['tx-1', Number.NaN],
+    ] as const) {
+      const error = await waitOotleTransaction(txId, secs).catch((e) => e)
+      expect(error).toBeInstanceOf(OotleSignerError)
+      expect(error.code).toBe('invalid_arguments')
+    }
+    expect(mockedSendSignerCall).not.toHaveBeenCalled()
   })
 })
 

@@ -54,6 +54,82 @@ describe('isTariAddress', () => {
     expect(isTariAddress('2'.repeat(200_000))).toBe(false)
     expect(performance.now() - start).toBeLessThan(100)
   })
+
+  it('rejects single and dual addresses whose public keys are the Ristretto identity point', () => {
+    const checksummed = (body: number[]) => {
+      let checksum = 0
+      for (const byte of body) {
+        checksum ^= byte
+        const overflow = checksum & 0x80
+        checksum = (checksum << 1) & 0xff
+        if (overflow) checksum ^= 0b11011
+      }
+      const bytes = [...body, checksum]
+      return encodeBase58(bytes.slice(0, 1)) + encodeBase58(bytes.slice(1, 2)) + encodeBase58(bytes.slice(2))
+    }
+    const zeroKey = new Array<number>(32).fill(0)
+    const validKey = [...Buffer.from(BASEPOINT, 'hex')]
+
+    // Single address with identity spend key
+    expect(isTariAddress(checksummed([0x00, 0b001, ...zeroKey]))).toBe(false)
+    // Dual address with identity view and spend keys (TariAddress::default())
+    expect(isTariAddress(checksummed([0x00, 0b011, ...zeroKey, ...zeroKey]))).toBe(false)
+    // Dual address where only view key or only spend key is identity
+    expect(isTariAddress(checksummed([0x00, 0b011, ...zeroKey, ...validKey]))).toBe(false)
+    expect(isTariAddress(checksummed([0x00, 0b011, ...validKey, ...zeroKey]))).toBe(false)
+  })
+
+  it('rejects addresses without interactive or one-sided payment features, and 67-byte dual addresses with payment-id flag', () => {
+    const validKey = [...Buffer.from(BASEPOINT, 'hex')]
+    const dualAddress = (features: number, paymentId: number[] = []) => {
+      const body = [0x00, features, ...validKey, ...validKey, ...paymentId]
+      let checksum = 0
+      for (const byte of body) {
+        checksum ^= byte
+        const overflow = checksum & 0x80
+        checksum = (checksum << 1) & 0xff
+        if (overflow) checksum ^= 0b11011
+      }
+      const bytes = [...body, checksum]
+      return encodeBase58(bytes.slice(0, 1)) + encodeBase58(bytes.slice(1, 2)) + encodeBase58(bytes.slice(2))
+    }
+
+    // features = 0 (neither ONE_SIDED nor INTERACTIVE)
+    expect(isTariAddress(singleAddress(0b000))).toBe(false)
+    expect(isTariAddress(dualAddress(0b000))).toBe(false)
+    // features = PAYMENT_ID only (0b100), even with a non-empty payment id
+    expect(isTariAddress(dualAddress(0b100, [1, 2, 3]))).toBe(false)
+    // 67-byte dual address (empty payment id) with PAYMENT_ID flag set
+    expect(isTariAddress(dualAddress(0b101))).toBe(false)
+    // 70-byte dual address (non-empty payment id) with ONE_SIDED | PAYMENT_ID is valid
+    expect(isTariAddress(dualAddress(0b101, [1, 2, 3]))).toBe(true)
+  })
+
+  it('enforces network parity when an expected network name is supplied', () => {
+    const esmeraldaSingle = (() => {
+      const body = [0x26, 0b001, ...Buffer.from(BASEPOINT, 'hex')]
+      let checksum = 0
+      for (const byte of body) {
+        checksum ^= byte
+        const overflow = checksum & 0x80
+        checksum = (checksum << 1) & 0xff
+        if (overflow) checksum ^= 0b11011
+      }
+      const bytes = [...body, checksum]
+      return encodeBase58(bytes.slice(0, 1)) + encodeBase58(bytes.slice(1, 2)) + encodeBase58(bytes.slice(2))
+    })()
+
+    expect(isTariAddress(MAINNET_DUAL, 'mainnet')).toBe(true)
+    expect(isTariAddress(MAINNET_DUAL, 'MainNet')).toBe(true)
+    expect(isTariAddress(MAINNET_DUAL, 'esmeralda')).toBe(false)
+    expect(isTariAddress(MAINNET_DUAL, '')).toBe(false)
+    expect(isTariAddress(MAINNET_DUAL, '__proto__')).toBe(false)
+    expect(isTariAddress(esmeraldaSingle, 'esmeralda')).toBe(true)
+    expect(isTariAddress(esmeraldaSingle, 'mainnet')).toBe(false)
+
+    expect(isSameTariAddress(MAINNET_DUAL, MAINNET_DUAL, 'mainnet')).toBe(true)
+    expect(isSameTariAddress(MAINNET_DUAL, MAINNET_DUAL, 'esmeralda')).toBe(false)
+  })
 })
 
 describe('isSameTariAddress', () => {

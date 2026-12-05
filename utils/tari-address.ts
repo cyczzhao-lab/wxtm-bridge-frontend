@@ -2,9 +2,17 @@ import { RistrettoPoint } from '@noble/curves/ed25519'
 
 // Mirrors TariAddress::from_base58 in tari base_layer/common_types/src/tari_address (single and dual addresses).
 const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
-// mainnet, stagenet, nextnet, localnet, igor, esmeralda
-const NETWORK_BYTES = [0x00, 0x01, 0x02, 0x10, 0x24, 0x26]
+const NETWORK_BYTES_BY_NAME: Record<string, number> = {
+  mainnet: 0x00,
+  stagenet: 0x01,
+  nextnet: 0x02,
+  localnet: 0x10,
+  igor: 0x24,
+  esmeralda: 0x26,
+}
+const NETWORK_BYTES = Object.values(NETWORK_BYTES_BY_NAME)
 const FEATURE_BITS = 0b111
+const PAYMENT_MODE_BITS = 0b011
 const PAYMENT_ID_FEATURE = 0b100
 const SINGLE_SIZE = 35
 const DUAL_SIZE = 67
@@ -42,8 +50,7 @@ function dammsum(bytes: number[]): number {
 
 function isRistrettoPoint(bytes: number[]): boolean {
   try {
-    RistrettoPoint.fromHex(Uint8Array.from(bytes))
-    return true
+    return !RistrettoPoint.fromHex(Uint8Array.from(bytes)).equals(RistrettoPoint.ZERO)
   } catch {
     return false
   }
@@ -55,24 +62,38 @@ function addressBytes(address: string): number[] | undefined {
   return parts.some((part) => !part) ? undefined : parts.flatMap((part) => part!)
 }
 
-// Both valid Tari addresses with the same decoded bytes.
-export function isSameTariAddress(a: string, b: string): boolean {
-  return isTariAddress(a) && isTariAddress(b) && addressBytes(a)!.join() === addressBytes(b)!.join()
+// Both valid Tari addresses (on the expected network, when given) with the same decoded bytes.
+export function isSameTariAddress(a: string, b: string, network?: string): boolean {
+  return isTariAddress(a, network) && isTariAddress(b, network) && addressBytes(a)!.join() === addressBytes(b)!.join()
 }
 
 // A base58 Tari address (the form Universe's getAccount returns): known network and features, valid
-// checksum and public keys, and the payment-id feature only on a dual address that carries a payment id.
-export function isTariAddress(address: unknown): boolean {
+// checksum and non-identity public keys, and the payment-id feature iff a dual address carries a payment id.
+export function isTariAddress(address: unknown, expectedNetwork?: string): boolean {
   if (typeof address !== 'string' || address.length < MIN_BASE58_LENGTH || address.length > MAX_BASE58_LENGTH) {
     return false
+  }
+  let expectedNetworkByte: number | undefined
+  if (expectedNetwork !== undefined) {
+    const key = expectedNetwork.toLowerCase()
+    if (!Object.hasOwn(NETWORK_BYTES_BY_NAME, key)) return false
+    expectedNetworkByte = NETWORK_BYTES_BY_NAME[key]
   }
   const bytes = addressBytes(address)
   if (!bytes) return false
   const isSingle = bytes.length === SINGLE_SIZE
   if (!isSingle && (bytes.length < DUAL_SIZE || bytes.length > DUAL_SIZE + MAX_PAYMENT_ID_SIZE)) return false
   const [network, features] = bytes
-  if (dammsum(bytes) !== 0 || !NETWORK_BYTES.includes(network) || (features & ~FEATURE_BITS) !== 0) return false
-  if (isSingle) return !(features & PAYMENT_ID_FEATURE) && isRistrettoPoint(bytes.slice(2, 34))
-  if (bytes.length > DUAL_SIZE && !(features & PAYMENT_ID_FEATURE)) return false
+  if (
+    dammsum(bytes) !== 0 ||
+    !NETWORK_BYTES.includes(network) ||
+    (expectedNetworkByte !== undefined && network !== expectedNetworkByte) ||
+    (features & ~FEATURE_BITS) !== 0 ||
+    (features & PAYMENT_MODE_BITS) === 0 ||
+    Boolean(features & PAYMENT_ID_FEATURE) !== (bytes.length > DUAL_SIZE)
+  ) {
+    return false
+  }
+  if (isSingle) return isRistrettoPoint(bytes.slice(2, 34))
   return isRistrettoPoint(bytes.slice(2, 34)) && isRistrettoPoint(bytes.slice(34, 66))
 }

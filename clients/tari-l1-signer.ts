@@ -230,12 +230,14 @@ export class TariL1Signer {
 const TARI_NETWORKS = ['mainnet', 'stagenet', 'nextnet', 'localnet', 'igor', 'esmeralda']
 
 function isBackendApiUrl(value: unknown): value is string {
+  if (typeof value !== 'string') return false
   let url: URL
   try {
-    url = new URL(value as string)
+    url = new URL(value)
   } catch {
     return false
   }
+  if (url.username || url.password) return false
   if (url.protocol === 'https:') return true
   return config.UNIVERSE_DEV_BUILD && url.protocol === 'http:' && url.hostname === 'localhost'
 }
@@ -256,7 +258,7 @@ function onSignerReply(event: MessageEvent<SignerResponse<SignerMethodNames>>) {
   if (!call) return
   pendingCalls.delete(event.data.id)
   clearTimeout(call.timer)
-  if (event.data.resultError) {
+  if (event.data.resultError !== undefined && event.data.resultError !== null) {
     call.reject(event.data.resultError)
   } else {
     call.resolve(event.data.result)

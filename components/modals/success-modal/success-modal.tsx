@@ -61,8 +61,8 @@ export const SuccessModal = ({
   const handleAddWxtmToWalletAction = useCallback(() => {
     if (!asset) return
     console.info('[ TAPPLET-BRIDGE ] Adding WXTM token to the wallet initiated')
-    // wTARI lives on the route's chain, so ask the wallet to switch there first.
-    addTokenToWalletAction(asset, asset.kind === 'ootle')
+    // Ask the wallet to switch to the asset's chain first if connected to a different chain.
+    addTokenToWalletAction(asset, true)
       .then(() => {
         console.info('[ TAPPLET-BRIDGE ] Adding WXTM token to the wallet successful')
       })

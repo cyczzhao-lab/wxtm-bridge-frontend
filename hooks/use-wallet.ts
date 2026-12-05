@@ -13,7 +13,7 @@ export const useWalletUtils = () => {
     if (switchToAssetChain && !isWalletOnChain(asset.chainId)) {
       await switchChain(config, { chainId: asset.chainId })
     }
-    const walletClient = await getWalletClient(config)
+    const walletClient = await getWalletClient(config, { chainId: asset.chainId })
     return walletClient.request({
       method: 'wallet_watchAsset',
       params: {

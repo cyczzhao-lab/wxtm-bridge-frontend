@@ -23,7 +23,7 @@ const ConnectionModal = ({ closeModalAction }: ConnectionModalProps) => {
 
   async function onConnectClick(connector: Connector) {
     try {
-      connect({ connector })
+      await connect({ connector })
     } catch (e) {
       console.error('WC Connect Error: ', errorSummary(e))
     }

@@ -12,41 +12,50 @@ export const useBridgeFees = (
   highBridgeThreshold: number,
 ): BridgeFees => {
   return useMemo(() => {
+    const validFeeBps =
+      feeBps !== undefined && Number.isInteger(feeBps) && feeBps >= 0 && feeBps <= 10000 ? feeBps : undefined
+
+    const unknownOrZeroFees = (isOverHighBridgeThreshold = false): BridgeFees =>
+      validFeeBps === undefined
+        ? {
+            feeAmount: '',
+            amountAfterFee: '',
+            feePercentage: undefined,
+            isOverHighBridgeThreshold,
+          }
+        : {
+            feeAmount: '0',
+            amountAfterFee: '0',
+            feePercentage: validFeeBps / 100,
+            isOverHighBridgeThreshold,
+          }
+
     try {
-      if (!tokenAmount || tokenAmount.trim() === '') {
-        return {
-          feeAmount: '0',
-          amountAfterFee: '0',
-          feePercentage: 0,
-          isOverHighBridgeThreshold: false,
-        }
+      const sanitizedAmount = tokenAmount ? tokenAmount.trim().replace(/,/g, '') : ''
+      if (sanitizedAmount === '') {
+        return unknownOrZeroFees(false)
       }
-      const amount = utils.parseUnits(tokenAmount, tokenDecimals)
+      const amount = utils.parseUnits(sanitizedAmount, tokenDecimals)
       const parsedThreshold = utils.parseUnits(highBridgeThreshold.toString(), tokenDecimals)
 
       const isOverHighBridgeThreshold = amount.gt(parsedThreshold)
-      if (feeBps === undefined) {
-        return { feeAmount: '', amountAfterFee: '', feePercentage: undefined, isOverHighBridgeThreshold }
+      if (validFeeBps === undefined) {
+        return unknownOrZeroFees(isOverHighBridgeThreshold)
       }
 
-      const feeAmountBN = amount.mul(feeBps).div(10000)
+      const feeAmountBN = amount.mul(validFeeBps).div(10000)
       const amountAfterFeeBN = amount.sub(feeAmountBN)
 
       return {
         feeAmount: formatTokenAmount(feeAmountBN.toBigInt(), tokenDecimals),
         amountAfterFee: formatTokenAmount(amountAfterFeeBN.toBigInt(), tokenDecimals),
-        feePercentage: feeBps / 100,
+        feePercentage: validFeeBps / 100,
         isOverHighBridgeThreshold,
       }
     } catch (error) {
       console.error('Could not estimate ETH fees: ', errorSummary(error))
 
-      return {
-        feeAmount: '0',
-        amountAfterFee: '0',
-        feePercentage: 0,
-        isOverHighBridgeThreshold: false,
-      }
+      return unknownOrZeroFees(false)
     }
   }, [tokenAmount, tokenDecimals, feeBps, highBridgeThreshold])
 }
