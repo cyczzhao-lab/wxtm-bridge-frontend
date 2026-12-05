@@ -25,7 +25,7 @@ import { BsQuestionCircleFill } from 'react-icons/bs'
 import { openExternalLink } from '@/utils/universe'
 import { HiArrowRightOnRectangle } from 'react-icons/hi2'
 import { UserTransactionDTO, UserUnwrappedTransactionDTO } from '@tari-project/wxtm-bridge-backend-api'
-import { buildEtherscanLink } from '@/utils/tariNetwork'
+import { buildEtherscanLink, isValidEvmTxHash } from '@/utils/tariNetwork'
 import { useBridgeStore } from '@/store/bridge'
 import { getExplorerUrl } from '@/utils/bridge-route'
 import { KNOWN_EVM_CHAINS } from '@/utils/evm-chains'
@@ -120,22 +120,24 @@ const HistoryBaseItem = memo(function HistoryBaseItem({
   const etherscanLink = buildEtherscanLink(transactionHash, explorerUrl)
 
   const renderExplorerSection = () => {
-    if (
-      transactionType === 'unwrap' ||
-      status === UserTransactionDTO.status.SUCCESS ||
-      status === UserUnwrappedTransactionDTO.status.SUCCESS
-    ) {
+    const hasExplorerTxLink =
+      isValidEvmTxHash(transactionHash) &&
+      (transactionType === 'unwrap' ||
+        status === UserTransactionDTO.status.SUCCESS ||
+        status === UserUnwrappedTransactionDTO.status.SUCCESS)
+    if (hasExplorerTxLink) {
       return (
-        <button className="flex flex-[1] p-3 hover:cursor-pointer">
+        <div className="flex flex-[1] p-3">
           <a
+            href={etherscanLink}
             onClick={(e) => openExternalLink(etherscanLink, e)}
             rel="noopener noreferrer"
-            className="flex-1 flex items-center justify-center underline"
+            className="flex-1 flex items-center justify-center underline hover:cursor-pointer"
           >
             {t('view_on_block_explorer')}
             <HiArrowRightOnRectangle className="ml-2 text-sm" />
           </a>
-        </button>
+        </div>
       )
     }
 
@@ -264,7 +266,7 @@ const BridgeHistoryListItem = memo(function ListItem({
       value={earningsFormatted}
       status={item?.status}
       address={detailsHidden ? undefined : item?.sourceAddress || item?.destinationAddress}
-      transactionHash={item?.transactionHash}
+      transactionHash={detailsHidden ? undefined : item?.transactionHash}
       onClick={detailsHidden ? undefined : handleItemClick}
       transactionType={item.type}
       badge={`${evmToken} · ${chainName}`}

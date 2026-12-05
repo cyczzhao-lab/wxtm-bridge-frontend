@@ -1,34 +1,35 @@
-import { useEffect, useState } from 'react'
-import { useMutation } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { WrapTokenService, GetWrapTokenServiceStatusRespDTO } from '@tari-project/wxtm-bridge-backend-api'
+import useAppStore from '@/store/app'
 import { errorSummary } from '@/utils/error-summary'
 
+const BRIDGE_STATUS_REFETCH_MS = 5 * 60_000
+const VALID_STATUSES = new Set<string>(Object.values(GetWrapTokenServiceStatusRespDTO.status))
+
 export const useBridgeStatus = () => {
-  const [status, setStatus] = useState<GetWrapTokenServiceStatusRespDTO['status'] | undefined>()
-  const { mutateAsync } = useMutation({
-    mutationFn: WrapTokenService.getServiceStatus,
+  const bridgeAPI = useAppStore((s) => s.bridgeAPI)
+  const { data: status } = useQuery({
+    queryKey: ['bridge-status', bridgeAPI],
+    enabled: bridgeAPI !== '',
+    refetchInterval: BRIDGE_STATUS_REFETCH_MS,
+    retry: false,
+    queryFn: async (): Promise<GetWrapTokenServiceStatusRespDTO['status']> => {
+      try {
+        const r = await WrapTokenService.getServiceStatus()
+        if (!r || !VALID_STATUSES.has(r.status)) {
+          throw new Error(`Unexpected bridge status: ${String(r?.status)}`)
+        }
+        console.info('[ TAPPLET-BRIDGE] bridge status=', r.status)
+        return r.status
+      } catch (e) {
+        console.error('[ TAPPLET-BRIDGE] is offline or unreachable', errorSummary(e))
+        return GetWrapTokenServiceStatusRespDTO.status.OFFLINE
+      }
+    },
   })
-
-  useEffect(() => {
-    function getStatus() {
-      mutateAsync()
-        .then((r) => {
-          setStatus(r.status)
-          console.info('[ TAPPLET-BRIDGE] bridge status=', r.status)
-        })
-        .catch((e) => {
-          console.error('[ TAPPLET-BRIDGE] is offline or unreachable', errorSummary(e))
-          setStatus(GetWrapTokenServiceStatusRespDTO.status.OFFLINE)
-        })
-    }
-    getStatus()
-
-    const statusInterval = setInterval(getStatus, 1000 * 60 * 5) // check every 5 min
-    return () => clearInterval(statusInterval)
-  }, [mutateAsync])
 
   return {
     bridgeStatus: status,
-    isOffline: status && status !== GetWrapTokenServiceStatusRespDTO.status.ONLINE,
+    isOffline: Boolean(status && status !== GetWrapTokenServiceStatusRespDTO.status.ONLINE),
   }
 }

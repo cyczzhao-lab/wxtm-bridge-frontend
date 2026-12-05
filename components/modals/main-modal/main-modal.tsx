@@ -12,13 +12,21 @@ import { WrapModal } from '@/components/modals/wrap-modal'
 import { FailedModal } from '../failed-modal'
 import { MainModalProps } from './main-modal.types'
 
-import { setBridgeError, setExceededDailyLimit, setUnwrapFailed, setUnwrapSuccess, useBridgeStore } from '@/store/bridge'
+import {
+  setBridgeError,
+  setExceededDailyLimit,
+  setUnconfirmedError,
+  setUnwrapFailed,
+  setUnwrapSuccess,
+  useBridgeStore,
+} from '@/store/bridge'
 import { useBridgeTransaction } from '@/hooks/use-bridge-transaction'
 import { useBridgeToEthereum } from '@/hooks/use-bridge-to-ethereum'
 import { useBridgeOotleToEvm } from '@/hooks/use-bridge-ootle-to-evm'
 import { useBridgeToTari } from '@/hooks/use-bridge-to-tari'
 import { useBridgeRoute } from '@/hooks/use-bridge-route'
-import { useTariAccountStore } from '@/store/account'
+import { removeOngoingTransactionExceptBurn, useTariAccountStore } from '@/store/account'
+import useTariSigner from '@/store/signer'
 import { getTransactionAsset } from '@/utils/bridge-route'
 import { setIsModalOpen, setModalStep } from '@/store/modal'
 import { errorSummary } from '@/utils/error-summary'
@@ -49,9 +57,13 @@ export const MainModal = ({
   const { bridgeToTari } = useBridgeToTari(ethAddress || '0x', asset)
 
   const handleBridgeToEthereum = useCallback(() => {
-    if (!amount || !ethAddress) {
+    const t = i18next.getFixedT(null, 'main')
+    if (!amount || !ethAddress || !tariWalletAddress) {
+      setBridgeError(t('wrap_failed_message', { tariToken: asset.tariToken }))
       return
     }
+
+    const previousOngoingId = useTariAccountStore.getState().ongoingBridgeTx?.paymentId ?? ''
 
     const bridge =
       asset.kind === 'ootle'
@@ -64,25 +76,59 @@ export const MainModal = ({
 
     bridge
       .then(async () => {
-        await getUserBackendBridgeTxs()
         setExceededDailyLimit(false)
+        try {
+          await getUserBackendBridgeTxs()
+        } catch (err) {
+          console.error('[ TAPPLET-BRIDGE ] Failed to refresh transactions after wrap:', errorSummary(err))
+        }
       })
-      .catch((e) => {
+      .catch(async (e) => {
         if (isWrapDailyLimitError(e)) {
           console.warn('[ TAPPLET-BRIDGE ] Bridge operation failed:', errorSummary(e))
           setExceededDailyLimit(true)
           setIsModalOpen(false)
         } else if (isWrapPausedError(e)) {
           setExceededDailyLimit(false)
-          setBridgeError(i18next.getFixedT(null, 'main')('bridge_paused'))
+          setBridgeError(t('bridge_paused'))
         } else {
           console.error('[ TAPPLET-BRIDGE ] Bridge operation failed:', errorSummary(e))
+          setExceededDailyLimit(false)
+          if (useBridgeStore.getState().bridgeError) return
+          const current = useTariAccountStore.getState().ongoingBridgeTx
+          const createdNewWrap =
+            current?.type === 'wrap' && !!current.paymentId && current.paymentId !== previousOngoingId
+          if (!createdNewWrap) {
+            setBridgeError(t('wrap_failed_message', { tariToken: asset.tariToken }))
+            return
+          }
+          try {
+            const stored = await useTariSigner.getState().signer?.getOngoingBridgeTx()
+            if (stored?.paymentId === current.paymentId) {
+              setUnconfirmedError(t('wrap_unconfirmed'), current.paymentId)
+            } else {
+              removeOngoingTransactionExceptBurn()
+              setBridgeError(t('wrap_failed_message', { tariToken: asset.tariToken }))
+            }
+          } catch {
+            setUnconfirmedError(t('wrap_unconfirmed'), current.paymentId)
+          }
         }
       })
-  }, [amount, asset, bridgeOotleToEvm, bridgeToEthereum, ethAddress, feesData.amountAfterFee, getUserBackendBridgeTxs])
+  }, [
+    amount,
+    asset,
+    bridgeOotleToEvm,
+    bridgeToEthereum,
+    ethAddress,
+    feesData.amountAfterFee,
+    getUserBackendBridgeTxs,
+    tariWalletAddress,
+  ])
 
   const handleBridgeToTari = async () => {
     if (!amount || !ethAddress || !tariWalletAddress) {
+      setBridgeError(i18next.getFixedT(null, 'main')('unwrap_not_started'))
       return
     }
     console.debug(`[ TAPPLET-BRIDGE ] Initiating transaction...`)

@@ -3,9 +3,35 @@ import useTariSigner from './signer'
 import { EthereumNodesService, OpenAPI, PublicEthereumNodeRespDTO } from '@tari-project/wxtm-bridge-backend-api'
 import i18next, { changeLanguage } from 'i18next'
 import { parseTheme, Theme } from '@/types/app'
+import { config } from '@/config'
 import { errorSummary } from '@/utils/error-summary'
 
 const ETHEREUM_NODES_FETCH_TIMEOUT_MS = 5000
+const TARI_NETWORKS = new Set(['mainnet', 'stagenet', 'nextnet', 'localnet', 'igor', 'esmeralda'])
+
+function isLoopbackHost(hostname: string): boolean {
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]'
+}
+
+function normalizeBackendApiUrl(value: string): string | undefined {
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    return undefined
+  }
+  if (url.username !== '' || url.password !== '' || url.search !== '' || url.hash !== '') {
+    return undefined
+  }
+  const allowedScheme =
+    url.protocol === 'https:' ||
+    (config.UNIVERSE_DEV_BUILD && url.protocol === 'http:' && url.hostname === 'localhost') ||
+    (process.env.NODE_ENV === 'development' && url.protocol === 'http:' && isLoopbackHost(url.hostname))
+  if (!allowedScheme) {
+    return undefined
+  }
+  return `${url.origin}${url.pathname.replace(/\/+$/, '')}`
+}
 
 interface State {
   language: string
@@ -74,8 +100,12 @@ export const setAppConfig = async () => {
     }
 
     // The dev server has no Universe to ask.
-    const network =
+    const rawNetwork =
       process.env.NODE_ENV === 'development' ? (process.env.NEXT_PUBLIC_TARI_NETWORK ?? '') : await signer.getNetwork()
+    const network = rawNetwork.trim().toLowerCase()
+    if ((process.env.NODE_ENV !== 'development' || network !== '') && !TARI_NETWORKS.has(network)) {
+      throw new Error(`Unknown Tari network: ${rawNetwork}`)
+    }
     const isMainNet = network === 'mainnet'
 
     const envs =
@@ -84,7 +114,10 @@ export const setAppConfig = async () => {
         : await signer.getBridgeEnvs()
 
     const walletConnectProjectId = envs?.[0] ?? ''
-    const bridgeAPI = envs?.[1] ?? ''
+    const bridgeAPI = normalizeBackendApiUrl(envs?.[1] ?? '')
+    if (!bridgeAPI) {
+      throw new Error('Invalid bridge backend API URL')
+    }
 
     // set OpenAPI configuration before fetching the public ethereum nodes
     OpenAPI.BASE = bridgeAPI

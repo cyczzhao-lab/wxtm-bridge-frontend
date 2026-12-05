@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react'
 
 import Image from 'next/image'
-import { useConnection, useChainId, useDisconnect } from 'wagmi'
+import { useConnection, useDisconnect } from 'wagmi'
 import { truncateAddress } from '@/utils/truncate'
 import { NetworkSwitchModal } from '@/components/modals/network-switch-modal'
 import { KNOWN_EVM_CHAINS } from '@/utils/evm-chains'
@@ -22,7 +22,7 @@ export const Header = () => {
   const network = useAppStore((s) => s.network)
 
   const { isOffline } = useBridgeStatus()
-  const { address, isConnected, chain } = useConnection()
+  const { address, isConnected, chain, chainId: connectedChainId } = useConnection()
   const ootleAssets = useBridgeStore((s) => s.ootleAssets)
   const supportedChains = getSupportedChainIds(network, ootleAssets).map((id) => ({
     id,
@@ -30,7 +30,10 @@ export const Header = () => {
     icon: '/eth.png',
   }))
   const disconnect = useDisconnect()
-  const chainId = useChainId()
+  const chainLabel =
+    connectedChainId !== undefined
+      ? (KNOWN_EVM_CHAINS[connectedChainId]?.name.toUpperCase() ?? `CHAIN ${connectedChainId}`)
+      : ''
 
   const [showNetworkModal, setShowNetworkModal] = useState(false)
 
@@ -89,13 +92,17 @@ export const Header = () => {
                   !isNetworkSupported ? 'text-red-600 font-medium hover:cursor-pointer' : ''
                 }`}
               >
-                {KNOWN_EVM_CHAINS[chainId]?.name.toUpperCase()}
-                {!isNetworkSupported && ' (Click to switch)'}
+                {chainLabel}
+                {!isNetworkSupported && (chainLabel ? ' (Click to switch)' : '(Click to switch)')}
               </div>
             </div>
             <div
               className="overflow-hidden opacity-35 hover:opacity-55 hover:cursor-pointer"
-              onClick={() => disconnect.mutate()}
+              onClick={(e) => {
+                e.stopPropagation()
+                setShowNetworkModal(false)
+                disconnect.mutate()
+              }}
             >
               <FiLogOut size={18} />
             </div>

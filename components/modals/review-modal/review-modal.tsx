@@ -25,10 +25,10 @@ export const ReviewModal = ({
   const { amountAfterFee, feeAmount, feePercentage, isOverHighBridgeThreshold } = feesData
   const { from: fromNetwork, to: toNetwork, route } = useBridgeRoute()
 
-  const { fromToken, toToken, destAddress, bridgeHandler } = useBridgeInfo(
+  const { fromToken, toToken, bridgeHandler } = useBridgeInfo(
     route,
-    ethAddress!,
-    tariWalletAddress!,
+    ethAddress,
+    tariWalletAddress,
     handleBridgeToEthereum,
     handleBridgeToTari,
   )
@@ -37,12 +37,24 @@ export const ReviewModal = ({
     route.asset.tariNetwork === 'Ootle' ? s.ootleColdAccountAddress : s.tariColdWalletAddress,
   )
   const [clicked, setClicked] = useState(false)
+  const [initialRouteKey] = useState(
+    () => `${route.asset.kind}:${route.asset.chainId}:${route.isWrapping ? 'wrap' : 'unwrap'}`,
+  )
+  const currentRouteKey = `${route.asset.kind}:${route.asset.chainId}:${route.isWrapping ? 'wrap' : 'unwrap'}`
+  const isConfirmDisabled =
+    clicked ||
+    !bridgeHandler ||
+    !amount ||
+    !ethAddress ||
+    !tariWalletAddress ||
+    currentRouteKey !== initialRouteKey ||
+    (route.isWrapping && (!depositAddress || feePercentage === undefined))
 
   const handleClick = useCallback(() => {
-    if (clicked || !bridgeHandler) return
+    if (isConfirmDisabled || !bridgeHandler) return
     setClicked(true)
     bridgeHandler()
-  }, [bridgeHandler, clicked])
+  }, [bridgeHandler, isConfirmDisabled])
 
   return (
     <div className="w-full flex flex-col p-6">
@@ -114,7 +126,7 @@ export const ReviewModal = ({
             </div>
 
             <div className="text-sm">
-              {destAddress === ethAddress ? truncateAddress(tariWalletAddress!, 15) : ethAddress}
+              {route.isWrapping ? truncateAddress(tariWalletAddress ?? '', 15) : (ethAddress ?? '')}
             </div>
           </div>
 
@@ -127,7 +139,7 @@ export const ReviewModal = ({
 
             {/* in full: the user must be able to check every character of where the funds go */}
             <div className="text-sm break-all">
-              {destAddress === tariWalletAddress ? tariWalletAddress : ethAddress}
+              {route.isWrapping ? (ethAddress ?? '') : (tariWalletAddress ?? '')}
             </div>
           </div>
 
@@ -193,7 +205,7 @@ export const ReviewModal = ({
           </div> */}
         </div>
 
-        <ModalButton label={t('confirm_and_bridge')} onClick={handleClick} disabled={clicked} />
+        <ModalButton label={t('confirm_and_bridge')} onClick={handleClick} disabled={isConfirmDisabled} />
       </div>
     </div>
   )

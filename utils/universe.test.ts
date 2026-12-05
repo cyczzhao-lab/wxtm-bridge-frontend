@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { canRunTapplet, checkTappletHost } from './universe'
+import { canRunTapplet, checkTappletHost, isFromUniverse, openExternalLink, postToUniverse } from './universe'
 
 const ALLOWED = ['tauri://localhost', 'https://tauri.localhost']
 
@@ -55,5 +55,61 @@ describe('UNIVERSE_ORIGINS', () => {
       'http://tauri.localhost',
       'http://localhost:1420',
     ])
+  })
+})
+
+describe('openExternalLink and unframed window guards', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('posts only validated https external URLs without credentials to Universe', () => {
+    const postMessage = vi.fn()
+    const parent = { postMessage }
+    vi.stubGlobal('window', {
+      parent,
+      location: { ancestorOrigins: ['tauri://localhost'] },
+    })
+    const makeEvent = () => ({ preventDefault: vi.fn() }) as unknown as React.MouseEvent
+
+    const okEvent = makeEvent()
+    openExternalLink('https://etherscan.io/tx/0x1234', okEvent)
+    expect(okEvent.preventDefault).toHaveBeenCalledTimes(1)
+    expect(postMessage).toHaveBeenCalledTimes(1)
+
+    postMessage.mockClear()
+    for (const bad of [
+      '',
+      '/tx/0x1234',
+      'javascript:alert(1)',
+      'file:///etc/passwd',
+      'http://etherscan.io/tx/0x1234',
+      'https://user:pass@etherscan.io/tx/0x1234',
+    ]) {
+      const ev = makeEvent()
+      openExternalLink(bad, ev)
+      expect(ev.preventDefault).toHaveBeenCalledTimes(1)
+    }
+    expect(postMessage).not.toHaveBeenCalled()
+  })
+
+  it('refuses self-messages and self-posting when unframed (window.parent === window)', () => {
+    const postMessage = vi.fn()
+    const selfWindow: Record<string, unknown> = {
+      postMessage,
+      location: { ancestorOrigins: ['tauri://localhost'] },
+    }
+    selfWindow.parent = selfWindow
+    vi.stubGlobal('window', selfWindow)
+
+    expect(
+      isFromUniverse(
+        { source: selfWindow, origin: 'tauri://localhost', data: { type: 'SET_THEME' } } as unknown as MessageEvent,
+        ['SET_THEME'],
+      ),
+    ).toBe(false)
+
+    postToUniverse({ type: 'GET_INIT_CONFIG' })
+    expect(postMessage).not.toHaveBeenCalled()
   })
 })
